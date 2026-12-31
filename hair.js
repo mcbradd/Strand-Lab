@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=cdb9ee3bd8a7'
-import {fibers} from './hairFiber.js?v=cdb9ee3bd8a7'
-import {lag} from './hairMotion.js?v=cdb9ee3bd8a7'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=ec5c9a6dbe3c'
+import {fibers} from './hairFiber.js?v=ec5c9a6dbe3c'
+import {lag} from './hairMotion.js?v=ec5c9a6dbe3c'
 
 const profiles={
   high:[1230,24,28,.027],

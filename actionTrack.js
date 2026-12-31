@@ -128,11 +128,18 @@ function cushion({point,rotation},pressure) {
   }
 }
 
+// On these returns the outer fibers reach the cushion just before the
+// pins begin to pull. Repel them without advancing the recorded stroke.
+const earlyCushion=new Set([611,741,843])
 export function sampleContact(time, pose=sampleAction(time)) {
   if(!pose) return null
   const frame=time*30
-  const hit=strokes.find(([start,end])=>frame>=start-1e-6 && frame<=(release.get(start)??end)+1e-6)
+  const hit=strokes.find(([start,end])=>frame>=start-(earlyCushion.has(start)?1.75:0)-1e-6 && frame<=(release.get(start)??end)+1e-6)
   if(!hit) return null
+  if(frame<hit[0]-1e-6) {
+    const pressure=THREE.MathUtils.smoothstep(frame-hit[0],-1.75,-1.25)
+    return {point:pose.point.clone(),delta:new V(),radius:5.5,resolve:cushion(pose,pressure)}
+  }
   const f0=Math.max(hit[0],frame-.5),f1=Math.min(hit[1],frame+.5)
   const delta=sampleAction(f1/30).point.sub(sampleAction(f0/30).point).multiplyScalar(1/(f1-f0))
   const end=release.get(hit[0])??hit[1]

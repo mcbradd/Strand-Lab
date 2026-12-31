@@ -1,9 +1,9 @@
-import {icon} from './interface.js?v=cdb9ee3bd8a7'
+import {icon} from './interface.js?v=ec5c9a6dbe3c'
 
 // Load the small mix once. A local blob makes random access work on static
 // hosts without byte ranges and keeps later loops off the network.
 function loadMix(){
- return fetch('./assets/film.mp3?v=cdb9ee3bd8a7').then(r=>{
+ return fetch('./assets/film.mp3?v=ec5c9a6dbe3c').then(r=>{
    if(!r.ok)throw Error('Soundtrack unavailable')
    return r.blob()
  }).then(b=>URL.createObjectURL(b)).catch(()=>null)
