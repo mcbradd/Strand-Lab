@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {diffusionTexture,applySkinDiffusion} from './skin.js?v=47fbb72d2522'
-import { createEyes } from './faceEyes.js?v=47fbb72d2522'
-import { createEars } from './faceEars.js?v=47fbb72d2522'
+import {diffusionTexture,applySkinDiffusion} from './skin.js?v=a54ade7ad204'
+import { createEyes } from './faceEyes.js?v=a54ade7ad204'
+import { createEars } from './faceEars.js?v=a54ade7ad204'
 
 const oval = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 const upper = [78,191,80,81,82,13,312,311,310,415,308]
@@ -43,7 +43,11 @@ function skull(data) {
       const k=Math.sin(a)*r/l
       if(row<=4) anchors.push(p.length,index*3,weight)
       next.push(p.length/3)
-      p.push(x*k*7.65,y*k*10.6,Math.cos(a)*r*9.5-7)
+      const jaw=THREE.MathUtils.smoothstep(-rest[3*index+1],7.2,11.64)
+      const belowChin=jaw*([0,.64,.61,.41,.14][row]||0)
+      const sy=y*k*10.6-belowChin,sz=Math.cos(a)*r*9.5-7
+      const lobeSeat=Math.exp(-(((sy+5.20)/2.08)**2+((sz+8.25)/2.03)**2))
+      p.push(x*k*7.65+Math.sign(x)*.49*lobeSeat,sy,sz)
       uv.push(.5+(uv[2*index]-.5)*1.09,.5+(uv[2*index+1]-.5)*1.09)
     }
     for(let j=0;j<last.length;j++){
@@ -183,13 +187,24 @@ function complexion(map,detail,tier) {
       #include <map_fragment>
       vec3 faceDetail=texture2D(roughnessMap,vRoughnessMapUv).rgb;
       diffuseColor.rgb*=1.+browLift*(faceDetail.b-.502)*1.29;
-      // The back has no image data. Generate mottling in object space so there is no chart pole.
-      vec2 grainUv=fract(vec2(headSpace.z+headSpace.x*.67,headSpace.y+.23*headSpace.x)*.16);
-      vec2 mottling=texture2D(roughnessMap,grainUv*vec2(.08,.91)+.012).rg;
-      float grain=1.+(mottling.r-.5)*.32+(mottling.g-.714)*.16;
-      diffuseColor.rgb=mix(vec3(.488,.223,.151)*grain,diffuseColor.rgb,frontSkin);
+      // Folded cheek patch in the atlas margin, three strips with texture gutters.
+      // The transition to the rear of the skull remains inferred.
+      vec2 cheekPlane=vec2(-headSpace.z+.13*abs(headSpace.x)-2.52,1.09-headSpace.y);
+      vec2 scaled=cheekPlane/vec2(6.55,7.47);
+      vec2 folded=(1.-abs(mod(scaled,2.)-1.))*vec2(383.,447.);
+      float col=floor(folded.x/128.);
+      vec2 chart=vec2(8.5+folded.x-128.*col,32.5+folded.y+512.*col);
+      vec2 grad=vec2(383.,-447.)/1536.;
+      vec3 flank=textureGrad(map,vec2(chart.x,1536.-chart.y)/1536.,
+         dFdx(scaled)*grad,dFdy(scaled)*grad).rgb;
+      float sideConfidence=1.-smoothstep(9.6,13.,-headSpace.z);
+      vec2 poreUv=fract(cheekPlane*vec2(.113,.101));
+      float pores=texture2D(roughnessMap,poreUv*vec2(.079,.82)+.018).r;
+      flank*=1.+(pores-.5)*.64;
+      vec3 sidePigment=mix(vec3(.452,.215,.151),flank,sideConfidence);
+      diffuseColor.rgb=mix(sidePigment,diffuseColor.rgb,frontSkin);
       float neckAO=(1.-smoothstep(-10.,-6.,headSpace.y))*(1.-smoothstep(-6.6,-.6,headSpace.z));
-      diffuseColor.rgb*=1.-.33*neckAO;`)
+      diffuseColor.rgb*=1.-.255*neckAO;`)
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       roughnessFactor=mix(.59,roughnessFactor,frontSkin);`)
@@ -199,15 +214,15 @@ function complexion(map,detail,tier) {
       normal=normalize(mix(priorNormal,normal,frontSkin));`)
     applySkinDiffusion(shader,profile,scatter)
   }
-  skin.customProgramCacheKey=()=> 'skinDiffusion01'
+  skin.customProgramCacheKey=()=> 'skinDiffusion02'
   return skin
 }
 
 export async function createFace({head,tier}) {
   const loader=new THREE.TextureLoader()
   const [data,map,detail]=await Promise.all([
-    fetch('./assets/face-motion.bin?v=47fbb72d2522').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
-    loader.loadAsync('./assets/face-pigment.webp?v=47fbb72d2522'),loader.loadAsync('./assets/face-detail.webp?v=47fbb72d2522')
+    fetch('./assets/face-motion.bin?v=a54ade7ad204').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
+    loader.loadAsync('./assets/face-pigment.webp?v=a54ade7ad204'),loader.loadAsync('./assets/face-detail.webp?v=a54ade7ad204')
   ])
   const {rest,motion,gain,rotation,frames}=data
   const base=skull(data)
@@ -246,6 +261,7 @@ export async function createFace({head,tier}) {
     qa.fromArray(rotation,first*4)
     qb.fromArray(rotation,second*4)
     head.quaternion.slerpQuaternions(qa,qb,f)
+    if (state.shakePose) head.quaternion.multiply(state.shakePose)
     head.updateMatrixWorld(true)
     const p=base.dynamic
     if(frame!==last){
@@ -377,3 +393,4 @@ function updateNormals(geometry) {
   }
   geometry.attributes.normal.needsUpdate=true
 }
+

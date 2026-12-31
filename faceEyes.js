@@ -46,7 +46,7 @@ void main(){
 const fragmentShader = `
 uniform vec3 center, gaze, key, frontLight, windowLight;
 uniform sampler2D fibers;
-uniform float style, opening;
+uniform float style, opening, pupilSize;
 varying vec3 local, viewRay;
 varying vec2 lid;
 void main(){
@@ -69,14 +69,18 @@ void main(){
   vec2 tangent = vec2(-iris.y,iris.x) / max(.001,6.283185*dot(iris,iris));
   vec2 dx = vec2(dot(tangent,dFdx(iris)),dFdx(r));
   vec2 dy = vec2(dot(tangent,dFdy(iris)),dFdy(r));
-  float fiber = textureGrad(fibers,vec2(theta,r),dx,dy).r;
-  float ridge = r-.49-.065*sin(theta*78.);
+  // Stretch the colored iris between the changing pupil and the fixed limbus.
+  float contracted=.335+(r-pupilSize)*.665/(1.-pupilSize);
+  float fiber = textureGrad(fibers,vec2(theta,contracted),dx,dy).r;
+  float ridge = contracted-.49-.065*sin(theta*78.);
   float collar = exp(-95.*ridge*ridge);
-  vec3 brown = mix(vec3(.046,.032,.019),vec3(.141,.102,.048),fiber);
-  brown += vec3(.045,.023,.006)*collar;
-  brown *= 1. - .69*smoothstep(.79,1.,r);
+  // Lower-arc annular medians in linear light, corrected for the captured illumination.
+  vec3 pigment = mix(vec3(.077,.048,.025),vec3(.161,.094,.049),smoothstep(.34,.68,contracted));
+  vec3 brown = pigment*(.60+.85*fiber);
+  brown += vec3(.026,.016,.008)*collar;
+  brown *= 1. - .70*smoothstep(.76,1.,r);
   float aa = max(.01,fwidth(r)*.6);
-  brown = mix(vec3(.012,.009,.012),brown,smoothstep(.36-aa,.36+aa,r));
+  brown = mix(vec3(.009,.006,.008),brown,smoothstep(pupilSize-aa,pupilSize+aa,r));
   float white = smoothstep(.933-aa,1.068+aa,r);
   float corner = smoothstep(.58,1.,lid.x);
   float temple = 1.-smoothstep(.0,.28,lid.x);
@@ -98,14 +102,20 @@ void main(){
   color = mix(color,vec3(.242,.091,.073),lower*.84);
   color = mix(color,vec3(.21,.064,.051),smoothstep(.8,1.,lid.x));
   float spec = max(0., dot(N,normalize(V+key)));
-  float glint = pow(spec,1200.)*2.6 + pow(spec,90.)*.045;
   vec3 reflected = reflect(-V,N);
+  // The close-up shows a small annular catchlight. Integrate its width over
+  // the pixel footprint so a subpixel ring fades to a stable bright point.
+  float separationAngle=length(reflected-key);
+  float footprint=min(.28,.55*fwidth(separationAngle));
+  float lineWidth=.035+footprint;
+  float ring=(separationAngle-.124)/lineWidth;
+  float glint=exp(-ring*ring)*(.099/lineWidth)+.042*pow(spec,90.);
   vec3 softbox = frontLight;
   vec3 separation = reflected-softbox;
-  float fill = .84*exp(-dot(separation*vec3(7.5,18.,7.5),separation*vec3(7.5,18.,7.5)));
+  float fill = .50*exp(-dot(separation*vec3(7.5,18.,7.5),separation*vec3(7.5,18.,7.5)));
   // A second far window catches the cornea as the face turns away from the key.
   vec3 windowDelta = (reflected-windowLight)*vec3(8.,17.,8.);
-  fill += .52*exp(-dot(windowDelta,windowDelta));
+  fill += .28*exp(-dot(windowDelta,windowDelta));
   float tear = lid.y-.095;
   float meniscus = exp(-460.*tear*tear);
   float reflection = .087*pow(max(0.,dot(reflected,normalize(vec3(.3,.46,.8)))),9.);
@@ -141,7 +151,7 @@ function surface(head, side, high) {
   const material = new THREE.ShaderMaterial({
     vertexShader, fragmentShader, side:THREE.DoubleSide,
     uniforms:{ windowLight:{value:new THREE.Vector3()}, frontLight:{value:new THREE.Vector3()}, center:{value:center}, gaze:{value:gaze}, key:{value:key},
-      fibers:{value:pigment(83+side)}, style:{value:0}, opening:{value:0} }
+      pupilSize:{value:.335},fibers:{value:pigment(83+side)}, style:{value:0}, opening:{value:0} }
   })
   const mesh = new THREE.Mesh(geometry,material)
   mesh.frustumCulled = false
@@ -175,6 +185,16 @@ function surface(head, side, high) {
     gaze.fromArray(source,(468+side*5)*3).sub(center)
     gaze.z = Math.sqrt(Math.max(.55,2.25-gaze.x*gaze.x-gaze.y*gaze.y))
     gaze.normalize()
+    material.uniforms.pupilSize.value=(state.pupil??4.1)/12.2
+    if(state.look && state.eyeTarget){
+      p.copy(state.eyeTarget).applyQuaternion(orientation).sub(center).normalize()
+      const visible=THREE.MathUtils.smoothstep(p.z,.12,.74)
+      p.z=Math.max(.52,p.z)
+      p.x=THREE.MathUtils.clamp(p.x/p.z,-.39,.39)
+      p.y=THREE.MathUtils.clamp(p.y/p.z,-.21,.19)
+      p.z=1
+      gaze.lerp(p.normalize(),visible).normalize()
+    }
     material.uniforms.opening.value = source[lids[side][0][4]*3+1]-source[lids[side][1][4]*3+1]
     for (let i=0;i<=columns;i++) {
       sample(source,lids[side][0],i/columns,hi)

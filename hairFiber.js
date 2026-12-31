@@ -5,6 +5,7 @@ import * as THREE from 'three'
 const vertexShader=`
   attribute vec4 strand;
   attribute vec4 dye;
+  attribute float warmth;
   uniform sampler2D paths;
   uniform vec3 key;
   uniform float wet;
@@ -68,13 +69,15 @@ const vertexShader=`
     vec3 N=normalize(mat3(modelViewMatrix)*(p+vec3(0.,0.,7.)));
     float sky=clamp(dot(N,mat3(viewMatrix)*vec3(0.,1.,0.))*.55+.6,0.,1.);
     float direct=clamp(.48+.66*dot(N,light),.05,1.);
-    float ao=center.w;
+    float ao=mix(center.w,max(.38,center.w),smoothstep(11.,17.,-p.z));
     gloss=vec4(sky,direct,ao,f);
     edge=vec2(position.z,opacity*(1.-smoothstep(.76+.17*f,1.,t))*(.19+.81*smoothstep(.0,.044+.08*(1.-f),t)));
     pigment=dye.rgb*mix(vec3(.73,.72,.75),vec3(1.26,1.17,1.06),t)*(1.-.5*wet);
     // Keratin and scatter from the skin soften contrast in the first mm.
-    pigment+=vec3(.118,.083,.049)*smoothstep(.51,.96,t)*smoothstep(1.22,2.6,right.w)*(.22+1.15*f);
-    float growth=smoothstep(.0,.83,t*right.w*7.4);
+    pigment+=vec3(.042,.029,.019)*smoothstep(.51,.96,t)*smoothstep(1.22,2.6,right.w)*(.22+1.15*f);
+    float lights=warmth*smoothstep(.22+.18*f,.69+.21*f,t);
+    pigment=mix(pigment,vec3(.58,.345,.147)*(.72+.51*f)*(1.-.46*wet),lights);
+    float growth=smoothstep(.0,1.03,t*right.w*7.4);
     pigment=mix(vec3(.206,.113,.081)*(.58+.5*f),pigment,.27+.73*growth);
     if(guides>.5)edge.y=1.;
   }
@@ -116,7 +119,7 @@ const fragmentShader=`
     vec3 rim=fiber(T,V,mat3(viewMatrix)*normalize(vec3(-.58,.71,-.56)),base,seed);
     vec3 fill=fiber(T,V,mat3(viewMatrix)*normalize(vec3(-.75,.27,.64)),base,seed);
     vec3 ambient=(.19+.25*sky)*base*vec3(.97,.99,1.08);
-    vec3 color=(ambient+.23*fill+.44*rim)*(.32+.68*ao)+key*ao;
+    vec3 color=(ambient+.23*fill+.44*rim)*(.46+.54*ao)+key*ao;
     color=mix(color,mix(vec3(.06,.58,.91),vec3(1.,.61,.12),seed),guides);
     float coverage=edge.y*(1.-.28*smoothstep(.61,1.1,abs(edge.x)));
     #ifndef COVERAGE
@@ -144,18 +147,22 @@ export function fibers(data,guides,segments,family,diameter,rand,msaa) {
   geometry.setIndex(idx)
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
   const count=family*guides.length, strands=new Float32Array(count*4), dyes=new Float32Array(count*4)
+  const bleached=new Float32Array(count)
   for(let i=0;i<count;i++){
     const k=i%guides.length, g=guides[k]
     const angle=rand()*6.2832
     const radius=Math.sqrt(rand())*g.width
     const fly=rand()<.029?.23+rand()*.75:0
     const silver=rand()<g.silver
-    const b=g.brightness*(.66+rand()*.65)
+    const b=g.brightness*(.66+rand()*.65)*(1-.18*g.rear)
+    const separation=Math.abs(Math.sin(i*3.45135+g.phase*2.91))
+    bleached[i]=g.band?(g.band===3?.74:.66)*(.046+.95*separation**3):.043*g.top*separation
     strands.set([k,radius*Math.cos(angle),radius*Math.sin(angle),fly],i*4)
     dyes.set(silver?[.164*b,.153*b,.144*b,rand()]:[.064*b,.047*b,.036*b,rand()],i*4)
   }
   geometry.setAttribute('strand',new THREE.InstancedBufferAttribute(strands,4))
   geometry.setAttribute('dye',new THREE.InstancedBufferAttribute(dyes,4))
+  geometry.setAttribute('warmth',new THREE.InstancedBufferAttribute(bleached,1))
   geometry.instanceCount=count
   const mesh=new THREE.Mesh(geometry,material)
   mesh.frustumCulled=false

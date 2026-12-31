@@ -1,4 +1,5 @@
 const glyphs={
+ shake:'M7 6C4 11 5 19 11 20C17 21 19 15 18 8C17 3 10 2 7 6M9 10H10M14 10H15M10 15Q12 17 14 15M3 5Q0 11 3 16M21 5Q24 11 21 16',
  film:'M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17',
  brush:'M4 20C6 17 4 14 9 14L11 16C11 21 7 21 4 20ZM9 14L18 3Q22 1 21 6L11 16',
  layers:'M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16',
@@ -27,12 +28,12 @@ export function setup(api){
  const rates=[1,.5,.25,1.5]
  const hair=parts.hair
  const notes=[
-  ['The groom',hair.guideCount.toLocaleString('en-US')+' curves grow from the scalp. The GPU spreads '+hair.strandCount.toLocaleString('en-US')+' tapered fibers around them. In Playground, the comb changes their resting shape. Lift and wind bend them like springs. Wet strands gather into tighter locks and settle faster.'],
+  ['The groom',hair.guideCount.toLocaleString('en-US')+' curves grow from the scalp. The GPU spreads up to '+hair.strandCount.toLocaleString('en-US')+' tapered fibers around them. In Playground, the comb changes their resting shape. Shake the head to see the tips lag behind. Wet locks gather together and settle faster.'],
   ['Light on hair','Move the key light. Each highlight follows the direction of the fiber. The shader estimates a pale surface reflection, a tinted internal reflection and light coming through from behind. Silver strands absorb less light.'],
   ['Skin and expression','MediaPipe follows 478 facial landmarks. Photographs supply skin color. As the light moves, the shader estimates how far each color spreads under a curved patch of skin. Red travels farther. Lower diffusion to see the change along the nose. Roughness controls the width of the highlights.'],
-  ['Eyes','The eyelid edges move with the captured expression. A curved surface bends the apparent position of the iris and adds wet reflections. Zoom in and move the light to see the catchlights travel.'],
+  ['Eyes','Light bends at a curved cornea above a recessed iris. Enlarge the pupils to compress the colored fibers, or turn the key light to move its ring reflection. Follow camera replaces the recorded gaze within a limited arc.'],
   ['Motion and reconstruction','This 38.97-second study uses a 30 fps iPhone take. Tracking bridges 53 uncertain head poses and 79 expression samples. The paddle and hand follow 26 brush strokes and four hand gestures. Contact depth and hidden surfaces are estimates. The camera orbits the midpoint between the eyes.'],
-  ['Studio and controls','The Artist Workshop panorama by Oliksiy Yakovlyev at Poly Haven supplies the room and indirect light. It rotates with the view and has no positional parallax. Use Space to pause, arrow keys to step frames, H for the front view and Esc to close this panel.']
+  ['Studio and controls','A wide-angle phone sweep supplies the blurred studio colors and indirect light. Screen contents are removed. The panorama rotates with the view and has no positional parallax. Space pauses the film, arrow keys step frames, H restores the front view and Esc closes this panel.']
  ]
  for(const [heading,copy] of notes){
    const el=document.createElement('details'),h=document.createElement('summary'),p=document.createElement('p')
@@ -52,6 +53,18 @@ export function setup(api){
      'Skin and expression':['Inspect skin',()=>{view('beauty');api.orbit(-.34,.04,29);light(.74)}],
      'Eyes':['Inspect eyes',()=>{view('beauty');api.orbit(0,0,26);light(-.54)}]
    }
+   if(heading==='Eyes'){
+     const label=document.createElement('label')
+     label.className='adjust'
+     label.innerHTML='Pupil <input aria-label="Pupil diameter in millimeters" type="range" id="pupil" min="2" max="7" step=".1" value="4.1"><output id="size">4.1 mm</output>'
+     el.append(label)
+     $('pupil').oninput=()=>{view('beauty');range('pupil');s.pupil=+$('pupil').value;$('size').textContent=s.pupil.toFixed(1)+' mm'}
+     range('pupil')
+     const b=document.createElement('button')
+     b.id='look';b.textContent='Follow camera';b.className='inspect';b.setAttribute('aria-pressed','false')
+     b.onclick=()=>{s.look=!s.look;b.setAttribute('aria-pressed',s.look);view('beauty')}
+     el.append(b)
+   }
    if(presets[heading]){
      const [title,act]=presets[heading]
      const inspect=document.createElement('button');inspect.textContent=title;inspect.className='inspect'
@@ -61,6 +74,15 @@ export function setup(api){
  }
  $('notes').firstChild.open=true
  $('status').textContent='WebGL 2 · '+tier[0].toUpperCase()+tier.slice(1)+' detail'
+ if(!location.search.includes('tier=eco')){
+   const economy=document.createElement('a')
+   economy.href='?tier=eco';economy.textContent='Load lighter version ↗'
+   $('status').parentNode.append(economy)
+ }else{
+   const auto=document.createElement('a')
+   auto.href='./';auto.textContent='Use automatic detail ↗'
+   $('status').parentNode.append(auto)
+ }
  const help={beauty:'Drag the portrait to orbit. Move the key to compare the skin, eyes and hair under the same light.',guides:'Each visible curve controls a bundle of fibers. Try a stroke in the Playground, then return to Final.',wire:'The moving triangles reveal where the face bends as the expression changes.',clay:'A matte surface emphasizes the shape of the forehead, cheeks and jaw.'}
  function view(v){s.view=v;select('view',v);$('viewHelp').textContent=help[v]}
  document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>view(el.dataset.view))
@@ -73,6 +95,7 @@ export function setup(api){
  click('breakdown',()=>open($('drawer').hidden));click('close',()=>open(false))
  click('neutral',()=>{
    api.home();view('beauty');light(0)
+   $('pupil').value=4.1;$('pupil').oninput();s.look=false;$('look').setAttribute('aria-pressed','false')
    for(const [id,value] of [['scatter',100],['roughness',81]]){$(id).value=value;$(id).oninput()}
  })
  function range(id){
@@ -100,6 +123,7 @@ export function setup(api){
    for(const id of ['film','play'])$(id).setAttribute('aria-pressed',next===id)
  }
  click('play',()=>mode('play'));click('film',()=>mode('film'));click('reset',reset)
+ click('shake',()=>{s.shake=0})
  click('home',api.home)
  click('near',()=>api.zoom(.84));click('far',()=>api.zoom(1.19))
  click('toggle',()=>{s.playing=!s.playing})
@@ -120,6 +144,7 @@ export function setup(api){
    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){api.pause();api.seek(s.time+(e.key==='ArrowLeft'?-1:1)/30)}
  })
  function display(){
+   $('shake').disabled=s.shake!=null
    const i=chapters.findLastIndex(([t])=>s.time>=t)
    if(i!==prev){prev=i;$('number').textContent='0'+(i+1);$('title').textContent=chapters[i][1];Array.from($('beats').children).forEach((b,j)=>b.setAttribute('aria-current',j===i))}
    const current=s.playing?'Pause':'Play'

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {setup} from './interface.js?v=47fbb72d2522'
+import {setup} from './interface.js?v=a54ade7ad204'
 
 const $=id=>document.getElementById(id), canvas=$('stage'),clamp=THREE.MathUtils.clamp
 const V=THREE.Vector3, up=new V(0,1,0)
@@ -11,8 +11,7 @@ const fail=error=>{
 }
 async function launch(){
  const query=new URLSearchParams(location.search)
- const aa=query.get('aa')!=='0'
- const gl=canvas.getContext('webgl2',{alpha:false,antialias:aa,powerPreference:'high-performance'})
+ const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'})
  if(!gl)throw Error('WebGL 2 context unavailable')
  const renderer=new THREE.WebGLRenderer({canvas,context:gl,antialias:true})
  renderer.toneMapping=THREE.ACESFilmicToneMapping
@@ -20,7 +19,8 @@ async function launch(){
  renderer.outputColorSpace=THREE.SRGBColorSpace
  const coarse=matchMedia('(pointer:coarse)').matches, threads=navigator.hardwareConcurrency||4
  const chosen=query.get('tier')
- const tier=['high','medium','low','eco'].includes(chosen)?chosen:coarse?(Math.min(screen.width,screen.height)<650?'low':'medium'):threads>=10?'high':threads<4?'low':'medium'
+ const constrained=threads<=2||(navigator.deviceMemory||8)<=2
+ const tier=['high','medium','low','eco'].includes(chosen)?chosen:constrained?'eco':coarse?(Math.min(screen.width,screen.height)<650?'low':'medium'):threads>=10?'high':threads<4?'low':'medium'
  const scene=new THREE.Scene(),head=new THREE.Group(),camera=new THREE.PerspectiveCamera(38,1,.5,300)
  head.name='Eye center';scene.add(head)
  const key=new THREE.DirectionalLight(0xfff5e7,2.1)
@@ -66,11 +66,12 @@ async function launch(){
  const parts={}
  let count=0
  await Promise.all(names.map(async n=>{
-   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=47fbb72d2522')
+   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=a54ade7ad204')
    parts[id]=await mod['create'+n](tier==='eco'&&n!=='Hair'?{...params,tier:'low'}:params)
    $('loading').textContent='Building the portrait · '+ ++count+' / 5'
  }))
  const duration=1169/30
+ const hair=parts.hair,diameter=hair.mesh.material.uniforms.diameter.value
  if(shadows){
    // A small bundle around each *moving* guide blocks the key on the forehead,
    // shoulders and hands. Reuse the existing position texture without CPU copies.
@@ -105,13 +106,30 @@ async function launch(){
    head.add(caster)
  }
  const state={time:0,dt:0,rate:1,playing:!matchMedia('(prefers-reduced-motion: reduce)').matches,seek:true,mode:'film',view:'beauty',tool:'comb',wind:0,wet:0,strength:.72,lightAngle:0,contact:null,brush:null,reset:true}
+ state.eyeTarget=camera.position
  const pause=()=>{state.playing=false}
  const seek=t=>{state.time=clamp(t,0,1168/30);state.seek=true;renderNext=true}
  const api={...params,parts,state,seek,pause,resize,orbit,zoom,home}
  const ui=setup(api)
  if(query.has('t')){pause();seek(+query.get('t')||0)}
  window.strand=api
+ const turnAxis=new V(.12,1,.18).normalize(),gestureQ=new THREE.Quaternion(),angular=new V()
+ function shake(){
+   state.shakePose=state.inertia=null
+   if(state.mode!=='play'||state.reset||state.shake>=1.24)state.shake=null
+   if(state.shake==null)return
+   // Two side-to-side turns eased in and out. Use the analytic acceleration
+   // of the same movement for the hair, independent of the display rate.
+   const omega=Math.PI/1.24,x=state.shake*omega
+   const amplitude=.18+.34*state.strength, env=Math.sin(x)**2
+   const a=amplitude*env*Math.sin(4*x)
+   const acceleration=amplitude*omega*omega*((2*Math.cos(2*x)-16*env)*Math.sin(4*x)+8*Math.sin(2*x)*Math.cos(4*x))
+   state.shakePose=gestureQ.setFromAxisAngle(turnAxis,a)
+   state.inertia=angular.copy(turnAxis).multiplyScalar(acceleration)
+   state.shake+=state.dt
+ }
  function draw(){
+   shake()
    if(autoFrame){
      const f=state.time*30, ease=THREE.MathUtils.smoothstep
      const lift=ease(f,908,948)*(1-ease(f,1045,1087))
@@ -121,9 +139,16 @@ async function launch(){
    }
    key.position.set(60,50,50).applyAxisAngle(up,state.lightAngle)
    for(const name of names)parts[name.toLowerCase()].update(state)
+   // Fixed, seeded follower IDs are interleaved by guide. Preserve every
+   // guide and broaden representative fibers when timing calls for fewer.
+   const family=hair.strandCount/hair.guideCount
+   const followers=chosen?family:Math.max(4,Math.round(family*quality*quality))
+   hair.mesh.material.uniforms.diameter.value=diameter*Math.pow(family/followers,.65)
+   if(state.view!=='guides')hair.mesh.geometry.instanceCount=followers*hair.guideCount
    renderer.render(scene,camera);ui.display()
    state.seek=state.reset=false
    if(state.contact)state.contact.delta.setScalar(0)
+   if(state.release){state.contact=null;state.release=false}
    renderNext=false
  }
  connect(api,ui)
@@ -139,16 +164,16 @@ async function launch(){
        state.time+=elapsed*state.rate
        if(state.time>=duration){state.time%=duration;state.seek=true}
      }
-     const next=[state.playing,state.time,state.mode,state.view,state.lightAngle,state.tool,state.scatter,state.roughness].join('/')
+     const next=[state.playing,state.time,state.mode,state.view,state.lightAngle,state.tool,state.scatter,state.roughness,state.pupil,state.look].join('/')
      if(renderNext||signature!==next||state.seek||state.reset||state.mode==='play'){
        draw();signature=next
        if(cooldown>0)cooldown--
        else if(elapsed>0&&(state.playing||state.mode==='play')){
          windowTicks.push(elapsed)
-         if(windowTicks.length>=90){
+         if(windowTicks.length>=48){
            windowTicks.sort((a,b)=>a-b)
-           if(windowTicks[44]>.035&&quality>.72){quality=Math.max(.72,quality-.14);resize();cooldown=100}
-           else if(windowTicks[67]<.018&&quality<.99){quality=Math.min(1,quality+.14);resize();cooldown=200}
+           if(windowTicks[24]>.035&&quality>.72){quality=Math.max(.72,quality-.14);resize();cooldown=48}
+           else if(windowTicks[36]<.018&&quality<.99){quality=Math.min(1,quality+.14);resize();cooldown=180}
            windowTicks=[]
          }
        }
@@ -171,7 +196,7 @@ function connect({state:s,head,parts,camera,orbit,zoom,home},ui){
    return ray.ray.clone().applyMatrix4(inverse.copy(head.matrixWorld).invert())
  }
  function cursor(e){$('cursor').style.left=e.clientX+'px';$('cursor').style.top=e.clientY+'px'}
- function release(){s.contact=null;$('cursor').hidden=true;gesture=''}
+ function release(){s.contact=null;s.release=false;$('cursor').hidden=true;gesture=''}
  canvas.onpointerdown=e=>{
    e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId)
    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});release()
@@ -208,7 +233,14 @@ function connect({state:s,head,parts,camera,orbit,zoom,home},ui){
    if(pointers.size===1)gesture='orbit'
    if(pointers.size>1){prevSpan=span();gesture='pinch'}
  }
- canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=up
+ canvas.onpointerup=e=>{
+   const stroke=s.contact
+   up(e)
+   if(stroke&&stroke.delta.lengthSq()>0&&pointers.size===0){
+     s.contact=stroke;s.release=true
+   }
+ }
+ canvas.onpointercancel=canvas.onlostpointercapture=up
  window.addEventListener('blur',()=>{pointers.clear();release()})
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode?14:1),-120,120)*.0012))},{passive:false})
  canvas.ondblclick=()=>{if(s.mode==='film'||s.tool==='orbit')home()}

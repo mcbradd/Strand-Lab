@@ -1,13 +1,14 @@
 // Crown and nape in head-local centimetres. Angles start at the forehead.
-// The reference shows the temples and front. Nape, hidden crown and lengths
-// at the back are design inferences. Preserve seed and follicle IDs on seek.
+// Opening and brush timing come from the original film. The later orbit and
+// stills guide the nape, side volumes, part and warm, lightened lengths.
+// The depth of overlapping locks and motion between views are inferred.
 import * as THREE from 'three'
 const {sin,cos,sqrt,abs,PI,min,max} = Math
 const V = THREE.Vector3
 const rad = PI / 180
 const R = new V(7.65,10.6,9.5)
 const center = new V(0,0,-7)
-const line = [[0,6.06],[12,6.16],[25,6.33],[38,6.43],[47,6.22],[53,5.52],[57,4.04],[61,3.05],[66,2.4],[68,1.7],[71,-.8],[74,-1.3],[77,-1.25],[81,.15],[92,.7],[104,.46],[110,-.5],[117,-3],[122,-4.2],[150,-5.35],[180,-5.65]]
+const line = [[0,6.49],[12,6.52],[25,6.58],[38,6.63],[47,6.47],[53,5.87],[58,4.95],[61,4.01],[67,3.27],[74,2.53],[80,1.57],[84,.31],[86,-1.58],[91,-1.66],[95,-.46],[99,.39],[107,.86],[119,.92],[125,.1],[130,-2.68],[136,-4.18],[154,-5.42],[180,-5.65]]
 export const mix=(a,b,t)=>a+(b-a)*t
 export const sat=x=>min(1,max(0,x))
 export function ease(a,b,x) { const t=sat((x-a)/(b-a)); return t*t*(3-2*t) }
@@ -32,14 +33,14 @@ export function undercoat() {
   for(let i=0;i<=cols;i++){
     const a=(i/cols*2-1)*PI
     for(let j=0;j<=rows;j++){
-      const clipper=ease(1.13,1.25,abs(a))*ease(1.53,1.38,abs(a))
-      const y0=boundary(a)-.27+.04*sin(90*a)-.65*clipper
+      const clipper=ease(1.42,1.51,abs(a))*ease(1.74,1.6,abs(a))
+      const y0=boundary(a)-.18+.04*sin(90*a)-.12*clipper
       const side=ease(.52,1.07,abs(a))*ease(1.75,1.33,abs(a))
       const p=scalp(a+Math.sign(a)*.039*side*(1-clipper)*ease(9,0,j),mix(y0,10.6,sin(j/rows*PI*.5)))
       p.addScaledVector(normal(p),.018+.06*ease(0,5,j)+.105*clipper*ease(6,0,j))
       points.push(...p.toArray())
       const b=1+.13*sin(42*a+j*.3)+.18*sin(87*a+j*.47)
-      tint.push(.037*b,.026*b,.019*b,ease(0,1.32,(p.y-y0)/(1+ease(4,6,y0)*.32)))
+      tint.push((.037+.022*clipper)*b,(.026+.018*clipper)*b,(.019+.018*clipper)*b,(1-.33*clipper)*ease(0,1.32,(p.y-y0)/(1+ease(4,6,y0)*.32)))
       if(i && j) {
         const n=i*(rows+1)+j
         ids.push(n-rows-2,n-1,n,n-rows-2,n,n-rows-1)
@@ -70,7 +71,7 @@ function lengthen(points, length) {
     }
     sum+=d
   }
-  points[last].addScaledVector(points[last].clone().sub(points[last-1]),(length-sum)/gap)
+  points[last].addScaledVector(points[last].clone().sub(points[last-1]),min(.56,(length-sum)/gap))
   return points
 }
 
@@ -97,9 +98,9 @@ function sweep(g,n) {
     const wave=.096*sin(7*t+phase)+.17*sin(9*t+.44*lock)*front
     const depth=rise*(volume*(1-.48*t)+wave)
     if(g.temple>.25) {
-      const elevated=ease(-.7,2,root.y)
-      const arc=Math.atan2(p.x,p.z)+side*(u/9.3)*(.19+.76*elevated)
-      const y=root.y+u*(elevated*.6-.38)
+      const elevated=ease(-.55,2,root.y)
+      const arc=Math.atan2(p.x,p.z)+side*(u/9.3)*(.075+.91*elevated)
+      const y=root.y+u*(elevated*.88-.36)
       const lateral=scalp(arc,y).sub(center).divide(R)
       q.lerp(lateral,ease(.25,.91,g.temple)).normalize()
     }
@@ -147,36 +148,173 @@ function cross(g,n,sign) {
     new V(sign*(bend+.33),-3.6,z-11.3+1.1*sin(phase))]
   return cubic(lengthen(pts,length),n)
 }
+// Follow the short layer into the neck. The lowest strands gather in two
+// loose points, while the heavier occipital layer turns back up above them.
+function napeLayer(g,n) {
+  const {root,phase,lock,lift}=g
+  const x=root.x, y=root.y
+  const angle=Math.atan2(x,-root.z-7)
+  const bend=sin(x*1.41+root.z*.55)
+  const extent=3.81+1.52*ease(1,-4,y)+.84*lock+.64*cos(phase)
+  const end=max(-10.93+4.49*abs(angle)+.45*bend,y-extent)
+  const points=[]
+  for(let i=0;i<=n;i++){
+    const t=i/n,h=mix(y,end,t)
+    const gather=ease(-4.5,-9.42,h)
+    const a=angle*(1-.24*t)+(.132*bend+.069*lift)*sin(PI*t)+.075*gather*sin(x*.7+phase*.14)+.11*sin(4.48*t)*t
+    const r=max(.0,1-(h/10.6)**2)
+    const radial=max(sqrt(r)*9.5,6.48+1.47*gather)+(.39+.16*lift+.11*sin(phase+6*t))*sin(t*2.13)
+    const w=max(7.65*sqrt(r),5.71)+.25*sin(3*t)
+    points.push(i===0?root.clone():new V(w*sin(a),h+.15*sin(7*t)*t,-7-radial*cos(a)))
+  }
+  return points
+}
+function mantle(g,n) {
+  const {root,phase,lock,lift}=g
+  const side=Math.sign(root.x)||1, a=Math.atan2(root.x,-root.z-7)
+  const layer=Math.floor((root.x+.3*root.z)*.72)
+  const turn=sin(layer*2.19+.34),wave=cos(layer*1.61+1.4)
+  const anchor=mix(a,side*.57,.19)
+  const h=root.y
+  const length=h+4.45+1.32*turn+.66*lock-1.84*abs(a)
+  const pts=[]
+  for(let i=0;i<=n;i++) {
+    const t=i/n, s=sin(PI*t)
+    const y=h-t*length+.35*sin(4.8*t)*t+1.44*ease(.72,1,t)*t
+    const arch=t*(2-t)
+    const angle=mix(a,anchor,t)+arch*(.27*sin(6.4*t+turn*1.92)+.111*lock+.137*wave)
+    const d=sqrt(max(.001,1-(y/10.6)**2))
+    const volume=arch*(1.42+.68*lift+.37*wave+.35*sin(6.48*t+phase))+.51*s-.87*ease(.74,1,t)
+    const x=(7.65*d+volume)*sin(angle),z=-7-(9.5*d+volume)*cos(angle)-arch*1.38
+    pts.push(i===0?root.clone():new V(x,y,z))
+  }
+  return pts
+}
+// The top has a low winding part. The long left section rolls toward the
+// temple. The shorter opposite section turns behind the ear before curling.
+function release(g,n,sign) {
+  const {root,phase,lock,lift}=g,x=root.x*sign,z=root.z
+  const near=sign<0,front=ease(-6.12,-.1,z)
+  const layer=Math.floor((z+.37*x)*.87+.33)
+  const wave=sin(2.16*layer+1.24), curl=cos(3.53*layer+.3)
+  const v=.72*wave+.31*lift
+  const arch=near?10.3:9.87
+  const first=max(root.y+.51,arch-.073*x*x+.48*lift+.41*wave)
+  const outer=(near?7.46:6.72)+.43*v+.28*lock
+  const sweepBack=mix(-15.28,near?-3.86:-9.05,front)+1.34*curl+.83*lift
+  const drop=mix(-3.03,near?-2.49:-2.96,front)+1.57*wave+.66*lock
+  const points=[root,
+    new V(sign*(x-.37+.51*lock),mix(root.y,first,.58),z-1.49+.53*wave),
+    new V(sign*max(x+.31,3.37+.42*x),first+.21*lift,mix(z-2.78,sweepBack,.21)+.74*curl),
+    new V(sign*(5.91+.42*lift+.49*wave),7.26+.79*curl+.41*lock,mix(z-3.17,sweepBack,.42)+1.01*lock),
+    new V(sign*outer,4.88+.84*v+.58*lock,sweepBack+1.2+1.04*lock+.57*sin(phase)),
+    new V(sign*(outer+(near?1.01:1.27)+.36*wave+.32*curl),2.33+.76*curl,sweepBack-.61+.79*v),
+    new V(sign*(outer+(near?1.44:2.52)-.52*curl),drop,sweepBack-2.13+.86*lock),
+    new V(sign*(outer+(near?.79:2.47)+.69*lock),drop+.29+.48*wave,sweepBack-3.42+.75*sin(phase))]
+  const arc=cubic(lengthen(points,(near?21.45:23.81)+2.33*wave+1.51*lock+1.31*lift-2.75*(1-front)),n)
+  for(let i=1;i<=n;i++){
+    const p=arc[i],w=sin(i/n*PI*.83),angle=i/n*9.6+wave*2.8+curl
+    p.x+=w*(.33*sin(angle)+.28*lock)
+    p.z+=w*(.47*cos(angle)+.14*lift)
+    p.y+=w*.31*sin(angle+1.32)
+  }
+  return arc
+}
+// Distinct warm locks cross the crown or follow the rear rather than
+// appearing as isolated golden flecks scattered across the whole hairstyle.
+function highlight(g,n,band) {
+  const {root,phase,lock,lift}=g
+  const x=root.x,z=root.z,v=lift*.56+.2*cos(phase)
+  if(band===3) {
+    return cubic([root,
+      new V(x-.08,10.55+v,z-2.33),
+      new V(-3.4+.32*lock,11.78+v,-6.74+.39*lock),
+      new V(-5.42+.47*lock,10.42+v,-8.94+.66*lift),
+      new V(-6.81+.43*lock,8.93+v,-10.7+.62*lift),
+      new V(-8.13+.31*lift,6.92+.74*lift,-11.85+.65*lock),
+      new V(-8.47+.43*lock,5.49+lift,-11.66+lock),
+      new V(-8.81+.48*lock,4.65+.74*lift,-9.8+.75*lock)],n)
+  }
+  const track=band===1?4.9:2.33,angle=band===1?.65:.31
+  const t=track+.79*lock+.56*sin(phase)
+  const curl=.61*lock+.48*sin(phase)+.07
+  return cubic([root,
+    new V(x+.42,11.45-.79*angle+v,z-1.76),
+    new V(track*.73+v,10.64-1.54*angle+v,-11.27+.37*lock),
+    new V(t+.34*curl,8.33-1.14*angle+v,-14.45+1.44*angle+v),
+    new V(t-.37*curl,5.71+.74*lift,-17.05+1.95*angle-v),
+    new V(t+.12*curl,2.93+.75*lock,-18.83+2.63*angle-v),
+    new V(t+.67*curl,1.24+.79*lock+.68*lift,-18.79+2.51*angle-.61*lock),
+    new V(t-.34*curl,.33+1.14*lift-.69*lock,-18.71+2.74*angle-.61*cos(phase))],n)
+}
+
 export function grow(count,segments) {
   let seed=928331
   const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-  const guides=[], shapes=Array.from({length:5},()=>new Float32Array(count*(segments+1)*3))
+  const guides=[], shapes=Array.from({length:6},()=>new Float32Array(count*(segments+1)*3))
   const width=Math.sqrt(1300/count)
   for(let k=0;k<count;k++) {
     // Low discrepancy distribution, plus extra fine rooted rows across the front.
     const a=((k*.618033988749895)%1*2-1)*PI
     const concentrated=k%5===0, edge=k%7===2, extra=k%8===4
-    const phi=extra?Math.sign(a)*(1.077+.31*rand()):concentrated?a*.325:a
+    const clip=extra&&k%16===4
+    const phi=extra?Math.sign(a)*(clip?1.483+.181*rand():1.231+.434*rand()):concentrated?a*.325:a
     const y0=boundary(phi)
-    const y=mix(y0,10.6,extra?rand()*.39:edge?rand()*.078:((k*.41421356237+.31)%1))+(rand()-.5)*.41
-    const root=scalp(phi,min(10.58,y+.24*ease(1.1,1.24,abs(phi))*ease(1.55,1.4,abs(phi))*ease(1.8,-.5,y)))
+    const seedY=mix(y0,10.6,extra?rand()*.39:edge?rand()*.078:((k*.41421356237+.31)%1))+(rand()-.5)*.41
+    const y=clip?1.23+.77*cos(k*.37):abs(phi)>1.34&&abs(phi)<1.88?max(.44,seedY):seedY
+    const root=scalp(phi,min(10.58,y+.52*ease(1.34,1.48,abs(phi))*ease(1.88,1.65,abs(phi))*ease(1.8,-.5,y)))
     const top=ease(3.2,6.3,y)*ease(-11.15,-6.4,root.z)
-    const temple=ease(.61,1.2,abs(phi))*ease(2.16,1.7,abs(phi))*ease(7,2,y)
+    const temple=ease(.75,1.29,abs(phi))*ease(2.42,1.89,abs(phi))*ease(7,2,y)
     const front=ease(-10,0,root.z)
     const phase=rand()*6.283, lock=sin(2.47*root.x+.54*root.z)
     const lift=(rand()-.5)*.94+.37*lock+.16*sin(root.z*3.1)
     const nape=ease(-5.2,1.5,y)
-    const length=max(.68,mix((1.4+4.64*nape)*(1-.72*temple)+rand()*.69,13.6+7*front,top)+rand()*1.68-.76-1.13*temple*ease(1.46,-.56,y))
-    const silver=.049+.19*temple+.051*front+.07*ease(7,4,y)*front+.036*lock
-    const group={root,top,phase,lift,length,lock,silver,front,temple,
-      width:width*(edge?.39:concentrated?.53:.67)*(.77+rand()*.42)*(1-temple*.39),
+    let length=max(.68,mix((1.4+4.64*nape)*(1-.72*temple)+rand()*.69,13.6+7*front,top)+rand()*1.68-.76-1.13*temple*ease(1.46,-.56,y))
+    const rear=ease(-10.16,-13.06,root.z),low=ease(1.97,-1.53,y)
+    const gold=Math.cos(phase)>.61&&root.z< -2&&root.z> -7.57&&y>7.37
+    const band=!gold?0:root.x>2.15&&root.x<4.3?1:root.x>0&&root.x<1.94?2:root.x<-.2&&root.x>-3.1?3:0
+    const silver=(.046+.139*temple+.063*front+.08*ease(7,4,y)*front+.037*lock)*(1-.47*rear)
+    if(rear>0) length=mix(length,mix(y+8.2,5.97,low),rear)
+    if(band)length=max(length,19.87)
+    if(clip)length=y+1.85
+    const group={root,top,phase,lift,length,lock,silver,front,temple,band,rear,
+      width:width*(edge?.39:concentrated?.53:.67)*(.77+rand()*.42)*(1-temple*.39)*(band?.41:clip?.59:1),
       brightness:.82+rand()*.34+.17*lock,part:.92+.74*sin(root.z*.39)+.34*sin(phase)}
     guides.push(group)
     const base=sweep(group,segments)
+    if(clip){
+      for(let i=1;i<=segments;i++){
+        const t=i/segments,h=mix(root.y,-1.47+.28*lock,t)
+        const q=scalp(phi+Math.sign(phi)*(.057*sin(PI*t)+.017*t*lock),h)
+        base[i]=q.addScaledVector(normal(q),.16*sin(PI*t)+.01)
+      }
+    }
+    if(rear>0){
+      const cropped=napeLayer(group,segments),heavy=mantle(group,segments)
+      for(let i=0;i<=segments;i++)base[i].lerp(heavy[i].lerp(cropped[i],low),rear)
+    }
+    let relaxed=base
+    if(top>.02){
+      const sign=root.x>group.part-.41?1:-1
+      relaxed=release(group,segments,sign)
+      const fwd=ease(-7,-1,root.z)
+      const divide=ease(.09,2.96,abs(root.x-group.part+.41))
+      const drapeAmount=top*ease(-9.88,-5,root.z)*mix(.13,1,divide)*mix(.83,1,fwd)
+      for(let i=0;i<=segments;i++) relaxed[i].lerp(base[i],1-drapeAmount)
+    }
+    if(band){
+      const light=highlight(group,segments,band)
+      relaxed=light
+      if(band!==3) for(let i=0;i<=segments;i++)base[i].lerp(light[i],.83)
+    }
     const poses=top>.01?[base,cross(group,segments,-1),drape(group,segments,-1),cross(group,segments,1),drape(group,segments,1)]:[base,base,base,base,base]
+    poses.push(relaxed)
     for(let j=0;j<poses.length;j++) for(let i=0;i<=segments;i++){
       const p=poses[j][i]
-      if(j) p.lerp(base[i],1-top*ease(-8.4,-3,root.z))
+      if(j&&j<5) p.lerp(base[i],1-top*ease(-8.4,-3,root.z))
+      if(j===5&&i&&top>.15){
+        p.y+=1.32*ease(4,10.7,p.y)*ease(-1,-6,p.z)*ease(0,.32,i/segments)
+      }
       p.toArray(shapes[j],(k*(segments+1)+i)*3)
     }
   }

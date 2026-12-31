@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=47fbb72d2522'
-import {fibers} from './hairFiber.js?v=47fbb72d2522'
-import {lag} from './hairMotion.js?v=47fbb72d2522'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=a54ade7ad204'
+import {fibers} from './hairFiber.js?v=a54ade7ad204'
+import {lag} from './hairMotion.js?v=a54ade7ad204'
 
 const profiles={
   high:[1230,24,28,.027],
@@ -106,7 +106,7 @@ export async function createHair({head,renderer,tier='high'}) {
   const inv=new THREE.Quaternion(), key=new V(), first=new V(), tangent=new V(), up=new V(0,1,0)
   function update(s) {
     const film=s.mode!=='play',contact=film?null:s.contact, wind=s.wind||0,wet=s.wet||0
-    const dt=min(.05,s.dt||0)
+    const dt=min(.05,s.dt||0),acc=film?null:s.inertia
     const guideMode=s.view==='guides'
     cap.visible=!guideMode && s.view!=='wire'
     mesh.geometry.instanceCount=guideMode?size:total
@@ -120,11 +120,12 @@ export async function createHair({head,renderer,tier='high'}) {
     lastMode=s.mode
     clock+=dt
     const k=[s.time,s.lightAngle,wet,wind,film].join('/')
-    if(k===lastKey&&!contact&&!touched&&!wind)return
+    if(k===lastKey&&!contact&&!touched&&!wind&&!acc)return
     lastKey=k
     const time=s.time, f=30*time
     const motion=Array.from({length:n+1},(_,i)=>sample(f-4.25*i/n))
     const brush=film?s.brush:null
+    const settled=ease(1047,1103,f)
     const base=shapes[0]
     u.roughness.value=motion[0].rough
     u.key.value.set(6,5,5).applyAxisAngle(up,s.lightAngle||0).normalize()
@@ -157,8 +158,14 @@ export async function createHair({head,renderer,tier='high'}) {
         let x=(base[cur]*w+A[cur]*w1+B[cur]*w2+C[cur]*w3+D[cur]*w4)*norm
         let y=(base[cur+1]*w+A[cur+1]*w1+B[cur+1]*w2+C[cur+1]*w3+D[cur+1]*w4)*norm
         let z=(base[cur+2]*w+A[cur+2]*w1+B[cur+2]*w2+C[cur+2]*w3+D[cur+2]*w4)*norm
+        if(settled>0){
+          const amount=settled*(.97-.085*ease(1126,1164,f))
+          x=mix(x,shapes[5][cur],amount)
+          y=mix(y,shapes[5][cur+1],amount)
+          z=mix(z,shapes[5][cur+2],amount)
+        }
         const free=t*scale*(.42+.58*t),vol=top*t*(2-t)
-        const scrunch=m.rough*vol
+        const scrunch=m.rough*vol*(1-.49*settled)
         const k1=local[cur],k2=local[cur+1]
         x+=m.x*free+scrunch*(k1+lift)+m.lift*vol*(2.1*phaseSine-x*.18)
         y+=m.y*free+scrunch*(k2+lift*.66)+m.lift*vol*(3.2+1.56*lift)-wet*free*1.9
@@ -188,7 +195,7 @@ export async function createHair({head,renderer,tier='high'}) {
           const weight=atten*atten*ease(0,.21,t)*min(.76,1.15/max(.1,sqrt(v.x*v.x+v.y*v.y+v.z*v.z)))
           x+=v.x*weight;y+=v.y*weight;z+=v.z*weight
         }
-        if(i&&!film && (contact || touched || wind)) {
+        if(i&&!film && (contact || touched || wind || acc)) {
           const relax=1-dt*(.028+.015*wet)
           let X=drag[cur]*relax,Y=drag[cur+1]*relax,Z=drag[cur+2]*relax
           // Keep the combed rest shape, and solve elastic displacement about
@@ -198,6 +205,13 @@ export async function createHair({head,renderer,tier='high'}) {
           let vx=velocity[cur],vy=velocity[cur+1],vz=velocity[cur+2]
           const sub=Math.max(1,Math.ceil(dt*90)),step=dt/sub
           const rigidity=(127+56*(1-top)+29*(1-t))*(1-.28*wet)
+          if(acc) {
+            // Base excitation around the eye-centre pivot, -alpha cross p.
+            const q=.7*free*(1-.16*wet)/rigidity
+            ax+=q*(acc.z*y-acc.y*z)
+            ay+=q*(acc.x*z-acc.z*x)
+            az+=q*(acc.y*x-acc.x*y)
+          }
           const damp=1/(1+step*(6.7+4*wet+1.75*(1-t)))
           const next=i===n?cur:cur+3
           const adjX=springs[cur-3]+springs[next],adjY=springs[cur-2]+springs[next+1],adjZ=springs[cur-1]+springs[next+2]

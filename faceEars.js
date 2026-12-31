@@ -1,28 +1,35 @@
 import * as THREE from 'three';
 
-// Inferred auricle in centimetres, with the posterior edge at positive u.
+import {applySkinDiffusion, diffusionTexture} from './skin.js?v=a54ade7ad204';
+
+// Profile-matched auricle in centimetres, with the posterior edge at positive u.
 // Each contour runs around the rim from the root of the helix to the lobe.
 const outline = [
-  [-1.45, .22], [-1.46, 1.42], [-1.08, 2.52], [-.52, 3.12],
-  [.32, 3.22], [1.1, 2.75], [1.56, 1.7], [1.65, .53],
-  [1.44, -.74], [.87, -1.94], [.43, -2.79], [-.16, -3.18],
-  [-.81, -3.07], [-1.18, -2.52], [-1.29, -1.6], [-1.48, -.81]
+  [-1.56, .22], [-1.58, 1.14], [-1.29, 2.26], [-.57, 2.95],
+  [.28, 3.11], [1.12, 2.69], [1.54, 1.85], [1.72, .43],
+  [1.64, -.81], [1.25, -1.77], [.66, -2.37], [-.24, -2.57],
+  [-.49, -2.72], [-1.07, -2.99], [-1.4, -2.99], [-1.67, -2.78], [-1.73, -1.66], [-1.53, -.75]
 ];
 
 // Tapered cartilage ridges. Each knot specifies u, height, width and relief.
 const folds = [
-  [[-.86, 1.94, .17, .04], [-.54, 2.62, .25, .42], [.15, 2.83, .26, .48],
-   [.86, 2.39, .28, .49], [1.18, 1.48, .23, .52], [1.28, .5, .21, .48],
-   [1.11, -.69, .22, .37], [.65, -1.69, .23, .18], [.28, -2.04, .22, 0]],
-  [[-.19, 1.94, .17, 0], [.32, 1.96, .23, .27], [.61, 1.32, .24, .48],
-   [.65, .53, .27, .55], [.57, -.31, .25, .62], [.18, -.96, .25, .51],
-   [-.33, -1.35, .23, .46], [-.62, -1.75, .25, .1]],
-  [[-.78, 1.11, .18, 0], [-.29, 1.14, .19, .25], [.13, .89, .19, .34],
-   [.57, .52, .23, .16]],
-  [[-1.33, 1.56, .31, .2], [-.99, .91, .31, .52], [-.67, .48, .25, .6],
-   [-.15, .22, .19, .33], [.15, .13, .2, .02]],
-  [[-1.39, -.19, .32, .21], [-.98, -.38, .28, .72], [-.87, -.8, .25, .66],
-   [-.94, -1.11, .18, .25]]
+  // Helix
+  [[-1.16, 1.51, .21, .11], [-.84, 2.41, .24, .55], [-.23, 2.78, .27, .61],
+   [.45, 2.72, .26, .43], [1.08, 2.19, .26, .57], [1.37, 1.25, .25, .56],
+   [1.4, .31, .23, .57], [1.23, -.96, .23, .46], [.81, -1.74, .25, .42],
+   [.13, -2.03, .29, .20], [-.57, -2.18, .29, .01]],
+  // Antihelix and its lower branch
+  [[-.17, 1.93, .19, 0], [.32, 1.91, .21, .36], [.76, 1.24, .21, .69],
+   [.82, .49, .20, .7], [.78, -.46, .23, .45], [.45, -1.17, .29, .36],
+   [-.03, -1.42, .27, .37], [-.49, -1.39, .25, .37], [-.72, -1.69, .25, .04]],
+  [[-.61, 1.06, .17, 0], [-.19, 1.06, .17, .28], [.28, .79, .16, .46],
+   [.75, .52, .21, .15]],
+  // Root of helix
+  [[-1.29, 1.76, .33, .22], [-1.13, 1.05, .31, .64], [-.85, .54, .26, .61],
+   [-.38, .18, .21, .43], [.18, .08, .21, .04]],
+  // Tragus
+  [[-1.48, .12, .31, .21], [-1.23, -.04, .33, .81], [-1.04, -.46, .32, .9],
+   [-1.05, -.87, .27, .66], [-.96, -1.12, .19, .17]]
 ];
 
 function spline(points, closed) {
@@ -58,25 +65,36 @@ function auricle(side, tier) {
   const segments = tier === 'high' ? 144 : tier === 'medium' ? 100 : 72;
   const rings = segments / 2;
   const positions = [], colors = [], uv = [], indices = [];
-  const tone = new THREE.Color(0xbd846c);
+  const tone = new THREE.Color(0xb9826e);
   const vertex = (u, v, angle) => {
     const front = Math.max(0, Math.cos(angle));
-    const lobe = gaussian(u, v, -.33, -2.36, .85, .88);
-    const concha = gaussian(u, v, -.24, -.51, .77, .89);
-    const canal = gaussian(u, v, -.53, -.6, .31, .35);
-    const hollow = gaussian(u, v, -.22, 1.66, .53, .6);
-    const crevice = gaussian(u, v, .78, 1.3, .22, 1.15);
+    const lobe = gaussian(u, v, -.51, -2.17, 1.13, .68);
+    const concha = gaussian(u, v, -.15, -.54, .81, .85);
+    const canal = gaussian(u, v, -.63, -.7, .31, .29);
+    const hollow = gaussian(u, v, -.25, 1.64, .62, .69);
+    const crevice = gaussian(u, v, 1.04, 1.24, .2, 1.13);
     const relief = ridges.reduce((sum, samples) => sum + ridge(u, v, samples), 0);
-    const scapha = gaussian(u, v, .85, .19, .16, 1.33);
-    const thickness = .31 + .26 * lobe + .13 * concha;
+    const scapha = gaussian(u, v, 1.09, -.19, .15, 1.2);
+    const thickness = .29 + .24 * lobe + .14 * concha;
+    const root = gaussian(u, v, -1.55, -2.24, .77, 1.39);
+    const notch = gaussian(u, v, -.8, -1.24, .18, .31);
+    const crease = gaussian(u, v, -.16, -1.68, .55, .12);
     const back = Math.max(0, -Math.cos(angle));
     const posterior = .32 * concha + .12 * hollow - .1 * crevice;
-    const depth = .33 + .45 * u + .065 * v - .17 * lobe + thickness * Math.cos(angle)
-      - back * posterior + front * (relief - .28 * concha - .18 * canal - .21 * hollow - .17 * crevice - .12 * scapha);
-    positions.push(side * (7.55 + depth), -1.4 + v, -7.3 - u);
+    const depth = .15 + .4 * u + .048 * v - .1 * lobe - .62 * root + thickness * Math.cos(angle)
+      - back * posterior + front * (relief - .33 * concha - .21 * canal - .26 * hollow - .22 * crevice - .15 * scapha - .21 * notch - .09 * crease);
+    const attachment = gaussian(u, v, -1.36, -2.76, .59, .7);
+    const outer = gaussian(u, v, .11, 2.73, .76, .83);
+    const tragus = gaussian(u, v, -1.1, -.25, .58, .85);
+    const z = -10.7 - u - .08 * v + .37 * tragus + .45 * attachment + .14 * outer;
+    const join = gaussian(u, v, -1.72, -2.45, .38, .57);
+    const x = 7.55 + depth + .65 * outer - .32 * tragus + .66 * attachment + .38 * front * lobe;
+    positions.push(side * (x - .43 * join), -2.52 + v, z);
     uv.push(u / 4 + .5, v / 7 + .5);
-    const shadow = 1 - back * (.17 * concha + .12 * hollow) - front * (.38 * concha + .51 * canal + .23 * hollow + .17 * crevice + .18 * scapha);
-    const blush = .11 + .17 * lobe + .24 * concha;
+    const shadow = 1 - back * (.17 * concha + .12 * hollow) - front *
+      (.57 * concha + .33 * canal + .41 * hollow + .24 * crevice + .22 * scapha
+        + .32 * notch + .17 * crease + .11 * root);
+    const blush = .08 + .07 * lobe + .16 * concha;
     colors.push(tone.r * shadow * (1 + blush * .26), tone.g * shadow * (1 - blush),
       tone.b * shadow * (1 - blush * .79));
   };
@@ -126,21 +144,38 @@ function auricle(side, tier) {
   return geometry;
 }
 
-export function createEars({head, tier}) {
+export function createEars({head, tier, skin}) {
   const pores = new Uint8Array(256 * 256);
+  const pigment = new Uint8Array(256 * 256 * 4);
   let seed = 48;
   for (let i = 0; i < pores.length; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    pores[i] = seed >>> 24;
+    const u = (i % 256 - 128) / 64;
+    const v = (Math.floor(i / 256) - 128) / 36.57;
+    const grain = (seed >>> 24) / 255 - .5;
+    const mottling = Math.sin(9 * v + 5 * u) * Math.cos(13 * u + 8 * v);
+    const lines = gaussian(u, v, -1.12, -1.78, .4, .65)
+      * Math.pow(Math.max(0, Math.cos(49 * u + 12 * v + Math.sin(6 * v))), 6);
+    pores[i] = 127 + grain * 158 - lines * 57;
+    const tone = 231 + grain * 32 + mottling * 7 - lines * 19;
+    pigment.set([tone, tone - 4 * mottling, tone - 3 * mottling, 255], i * 4);
   }
   const bumpMap = new THREE.DataTexture(pores, 256, 256, THREE.RedFormat);
   bumpMap.generateMipmaps = true;
   bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
   bumpMap.magFilter = THREE.LinearFilter;
   bumpMap.needsUpdate = true;
+  const map = new THREE.DataTexture(pigment, 256, 256);
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
   const material = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: .56, specularIntensity: .38, bumpMap, bumpScale: .006
+    vertexColors: true, roughness: .65, specularIntensity: .43, map, bumpMap, bumpScale: .016
   });
+  const response = diffusionTexture();
+  material.onBeforeCompile = shader => applySkinDiffusion(shader, response, skin?.userData.scatter ?? {value: 1});
+  material.customProgramCacheKey = () => 'earDiffusion01';
   const meshes = [-1, 1].map(side => {
     const mesh = new THREE.Mesh(auricle(side, tier), material);
     mesh.name = side < 0 ? 'Ear left' : 'Ear right';
@@ -150,4 +185,19 @@ export function createEars({head, tier}) {
   });
   return {meshes, update() {}};
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
