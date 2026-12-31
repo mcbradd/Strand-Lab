@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=13cff10b0d05'
-import {fibers} from './hairFiber.js?v=13cff10b0d05'
-import {lag} from './hairMotion.js?v=13cff10b0d05'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=cdb9ee3bd8a7'
+import {fibers} from './hairFiber.js?v=cdb9ee3bd8a7'
+import {lag} from './hairMotion.js?v=cdb9ee3bd8a7'
 
 const profiles={
   high:[1230,24,28,.027],
@@ -56,6 +56,14 @@ function sample(frame) {
   return {left:mix(a[1],b[1],f),right:mix(a[2],b[2],f),part:mix(a[3],b[3],f),
     lift:mix(a[4],b[4],f),rough:mix(a[5],b[5],f),x:motion(0),y:motion(1),z:motion(2)}
 }
+// Rear-view and side-view fits use the ear as a fixed reference. The crown
+// stays rounded after a pass while the lower ends lie closer to the neck.
+const rearPasses=[242,273,306,476,561,748,774,850]
+function brushedBack(f){
+  let pressure=ease(216,204,f)
+  for(const p of rearPasses)pressure=max(pressure,ease(p-2,p+6,f)*ease(p+54,p+29,f))
+  return pressure
+}
 function shadows(N) {
   // Nearest guide envelope in light space, splatted and bilinearly filtered.
   const map=new Float32Array(N*N),right=new V(), up=new V()
@@ -102,6 +110,10 @@ export async function createHair({head,renderer,tier='high'}) {
   const cap=undercoat()
   head.add(mesh,cap)
   const shade=shadows(tier==='eco'?30:tier==='low'?42:66)
+  // Two bending modes propagate the nod from roots to tips. Their targets
+  // are head-local gravity. Interpolate along an arc over the crown so the
+  // ends travel outside the skull when the head comes back up.
+  const bend=new Float32Array(4), gravity=new V()
   let clock=0,lastMode='',lastKey='',touched=false
   const inv=new THREE.Quaternion(), key=new V(), first=new V(), tangent=new V(), up=new V(0,1,0)
   function update(s) {
@@ -115,7 +127,7 @@ export async function createHair({head,renderer,tier='high'}) {
     u.heightPx.value=renderer.domElement.height
     u.wet.value=wet
     if(s.reset || s.mode!==lastMode) {
-      drag.fill(0);springs.fill(0);velocity.fill(0);clock=0;touched=false;lastKey=''
+      drag.fill(0);springs.fill(0);velocity.fill(0);bend.fill(0);clock=0;touched=false;lastKey=''
     }
     lastMode=s.mode
     clock+=dt
@@ -126,10 +138,23 @@ export async function createHair({head,renderer,tier='high'}) {
     const motion=Array.from({length:n+1},(_,i)=>sample(f-4.25*i/n))
     const brush=film?s.brush:null
     const settled=ease(1047,1103,f)
+    const pressed=brushedBack(f)
     const base=shapes[0]
     u.roughness.value=motion[0].rough
     u.key.value.set(6,5,5).applyAxisAngle(up,s.lightAngle||0).normalize()
     key.copy(u.key.value).applyQuaternion(inv.copy(head.quaternion).invert())
+    const tossing=!film&&(s.flip!=null || bend.some(v=>abs(v)>.0001))
+    if(tossing){
+      gravity.set(0,-1,0).applyQuaternion(inv)
+      const target=ease(.04,.77,gravity.z)*ease(.02,.65,s.pitch||0)
+      const count=max(1,Math.ceil(dt*120)),step=dt/count
+      for(let h=0;h<count;h++){
+        bend[1]+=step*(155*(target-bend[0])-(19+wet*4)*bend[1])
+        bend[0]+=step*bend[1]
+        bend[3]+=step*(91*(bend[0]-bend[2])-(13+wet*6)*bend[3])
+        bend[2]+=step*bend[3]
+      }
+    }
     const breeze=film?time:clock
     // The fingers trap a tuft, carry its middle upward, then let the
     // unconstrained ends fan to the left. Profile after release is inferred.
@@ -149,6 +174,7 @@ export async function createHair({head,renderer,tier='high'}) {
       const right=ease(g.part-1.2,g.part+1.2,root.x)
       const scale=.35+.65*top
       const length=g.length,phaseSine=sin(phase)
+      const loose=tossing?top*ease(-9,-4.2,root.z)*ease(7,15,length):0
       const grip=pick*top*ease(-5.36,-1,root.z)*ease(4.58,1.42,abs(root.x+1.22+phaseSine*.43))
       const eject=flick*top*ease(-6.6,-1.68,root.z)*ease(5.94,2.31,abs(root.x-.28+.57*phaseSine))
       for(let i=0;i<=n;i++){
@@ -193,6 +219,20 @@ export async function createHair({head,renderer,tier='high'}) {
           const bz=-2.96+.47*root.z+3.07*tail+5.52*fall+1.58*g.lock+.69*k1
           x=mix(x,bx,drift);y=mix(y,by,drift);z=mix(z,bz,drift)
         }
+        if(i&&loose>0) {
+          const turn=loose*sat(mix(bend[0],bend[2],ease(0,.86,t))-.055*phaseSine*abs(bend[3]))
+          const distance=length*t*(.92+.085*g.lock+.07*phaseSine)
+          const fold=ease(0,9,distance)
+          const u=distance*(.51+.34*fold)
+          const wave=sin(phase+6*t)+g.lock+sin(root.x*2.2+root.z*.6+9*t)
+          const splay=phaseSine*.22+g.lock*.32
+          const dx=root.x+u*(root.x*.031+splay*.26)+wave*t
+          const dy=root.y+distance*(.58-.58*fold)-max(0,distance-8)*(.51-.116*splay)+t*wave
+          const dz=root.z+u+t*(.55*wave+.8*lift)
+          x=mix(x,dx,turn)
+          y=mix(y,dy,turn)+4*turn*(1-turn)*min(10,distance*.76)
+          z=mix(z,dz,turn)
+        }
         let ax=0,ay=0,az=0
         if(wind>0){
           const force=wind*free*(1-.58*wet)
@@ -201,6 +241,12 @@ export async function createHair({head,renderer,tier='high'}) {
           ay=force*(2.4+1.75*cos(gust*.86)+sin(phase+t*5+breeze*5))
           az=force*(1.22*cos(gust)-.97)
           if(film){x+=ax;y+=ay;z+=az}
+        }
+        if(i&&z< -11.8&&y<9.5&&y> -6.3){
+          const back=ease(-11.8,-16,z)*ease(0,.38,t)
+          const pack=ease(-6.3,-3.7,y)*ease(.1,-1.9,y)
+          const round=ease(-.3,4.1,y)*ease(9.5,6,y)
+          z+=back*((.53+1.08*pressed)*pack-(2.57-.35*pressed)*round)
         }
         if(brush){
           const p=brush.point,v=brush.delta
@@ -289,7 +335,7 @@ export async function createHair({head,renderer,tier='high'}) {
         data[id+11]=length*.135
       }
     }
-    touched=active
+    touched=active||tossing
     shade(data,key)
     paths.needsUpdate=true
   }

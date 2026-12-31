@@ -5,24 +5,54 @@ const lids = [
   [[263,466,388,387,386,385,384,398,362], [263,249,390,373,374,380,381,382,362]]
 ]
 
-// Polar pigment density. The outer edge, collarette and pupil are shaded separately.
+// In a close-up under the ring light, the exposed lower-left iris goes
+// from [80,61,42] at .53R to [129,107,66] at .66R, with a muted outer
+// annulus. Fit those bands in linear light, removing the captured shadow.
+// The fine tissue and occluded arc are synthesized independently per eye.
 function pigment(seed) {
-  const w = 512, h = 128
-  const data = new Uint8Array(w * h)
+  const w = 1024, h = 128
+  const fleck = seed===83 ? .604 : .676
+  const fleckDepth = seed===83 ? .62 : .24
+  const data = new Uint8Array(w * h * 4)
   const rand = () => (seed = Math.imul(seed,1664525) + 1013904223 >>> 0) / 4294967296
-  const fibers = Array.from({length:w}, rand)
-  for (let y = 0; y < h; y++) {
-    const r = y / h
-    for (let x = 0; x < w; x++) {
-      const a = 2 * Math.PI * x / w
-      const warp = x + 4*Math.sin(17*a+r*4) + 2*Math.sin(31*a-r*6) + Math.sin(r*18+a*9)
-      const i = Math.floor(warp)
-      const f = THREE.MathUtils.lerp(fibers[i & 511], fibers[(i+1) & 511], warp-i)
-      const density = .23 + .49*f + .09*Math.sin(a*43+r*9) + .11*Math.cos(16*a-r*8) + .09*rand()
-      data[y*w+x] = 255 * THREE.MathUtils.clamp(density,0,1)
+  const { lerp, smoothstep, clamp } = THREE.MathUtils
+  function noise(n) {
+    const row = Float32Array.from({length:n}, () => rand()*2-1)
+    return t => {
+      const x=t*n, i=Math.floor(x), f=x-i
+      return lerp(row[i & (n-1)], row[(i+1) & (n-1)], f*f*(3-2*f))
     }
   }
-  const texture = new THREE.DataTexture(data,w,h,THREE.RedFormat)
+  const [sector,ridge,bundles,threads,fine,shade] = [16,64,128,256,512,32].map(noise)
+  const bell = x => Math.exp(-x*x)
+  for (let x=0;x<w;x++) {
+    const t=(x+.5)/w, a=t*Math.PI*2
+    const flare=.485+.053*sector(t)+.031*ridge(t)+.017*bundles(t)
+    const gold=clamp(.49-.31*Math.cos(a)+.32*sector(t)+.19*shade(t),0,1)
+    for (let y=0;y<h;y++) {
+      const r=(y+.5)/h, i=4*(y*w+x)
+      const v=t+.0026*Math.sin(21*a+6*r)+.0018*Math.cos(13*a-8*r)+.001*Math.sin(32*r+8*a)
+      const cloud=bundles(v), line=threads(v+.0009*Math.cos(25*r-28*a))
+      const spoke=fine(v+.0012*Math.sin(14*r+35*a))
+      const crypt=bell((r-flare+.01)/.063)*smoothstep(-.17,.58,cloud+.5*line)
+      const fringe=bell((r-flare-.057)/.023)
+      const folds=bell((r-.797-.012*ridge(t)-.026*sector(t))/.012)
+      const tissue=1+.144*cloud+.15*line+.15*spoke+.093*shade(t)+.15*(rand()-.5)
+      const spot=bell((t-fleck-.025*(r-.472))/.017)*bell((r-.472)/.072)
+      const density=tissue*(1-.58*crypt+.18*fringe-.16*folds)*(1-fleckDepth*spot)
+      const core=smoothstep(r,flare-.098,flare+.123)
+      const outer=smoothstep(r,.65+.031*cloud,.91)
+      const rim=1-.63*smoothstep(r,.814+.023*ridge(t),.955)
+      // Warm stroma, olive outer fibers and a deep umber pupillary ruff.
+      const channel=(inner,amber,olive,edge)=>Math.round(255*clamp(
+        density*rim*lerp(lerp(inner,lerp(olive,amber,gold),core),edge,outer),0,1))
+      data[i]=channel(.116,.301,.198,.155)
+      data[i+1]=channel(.066,.187,.155,.122)
+      data[i+2]=channel(.048,.080,.092,.099)
+      data[i+3]=255
+    }
+  }
+  const texture = new THREE.DataTexture(data,w,h,THREE.RGBAFormat)
   texture.wrapS = THREE.RepeatWrapping
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -70,18 +100,14 @@ void main(){
   vec2 dx = vec2(dot(tangent,dFdx(iris)),dFdx(r));
   vec2 dy = vec2(dot(tangent,dFdy(iris)),dFdy(r));
   // Stretch the colored iris between the changing pupil and the fixed limbus.
-  float contracted=.335+(r-pupilSize)*.665/(1.-pupilSize);
-  float fiber = textureGrad(fibers,vec2(theta,contracted),dx,dy).r;
-  float ridge = contracted-.49-.065*sin(theta*78.);
-  float collar = exp(-95.*ridge*ridge);
-  // Lower-arc annular medians in linear light, corrected for the captured illumination.
-  vec3 pigment = mix(vec3(.077,.048,.025),vec3(.161,.094,.049),smoothstep(.34,.68,contracted));
-  vec3 brown = pigment*(.60+.85*fiber);
-  brown += vec3(.026,.016,.008)*collar;
-  brown *= 1. - .70*smoothstep(.76,1.,r);
-  float aa = max(.01,fwidth(r)*.6);
-  brown = mix(vec3(.009,.006,.008),brown,smoothstep(pupilSize-aa,pupilSize+aa,r));
-  float white = smoothstep(.933-aa,1.068+aa,r);
+  float stretch=.665/(1.-pupilSize);
+  float contracted=.335+(r-pupilSize)*stretch;
+  dx.y*=stretch;
+  dy.y*=stretch;
+  vec3 hazel=textureGrad(fibers,vec2(theta,contracted),dx,dy).rgb;
+  float aa = max(.017,fwidth(r)*.64);
+  hazel = mix(vec3(.008,.008,.016),hazel,smoothstep(pupilSize-aa,pupilSize+aa,r));
+  float white = smoothstep(.936-aa,1.073+aa,r);
   float corner = smoothstep(.58,1.,lid.x);
   float temple = 1.-smoothstep(.0,.28,lid.x);
   vec3 sclera = mix(vec3(.397,.337,.31),vec3(.306,.093,.082),corner*.88+temple*.48);
@@ -91,10 +117,15 @@ void main(){
   float phase = 97.*local.y+4.*sin(8.*local.x)+sin(27.*local.x);
   float vessels = sin(phase)*(1.-smoothstep(.5,2.,fwidth(phase)));
   sclera *= 1.-vec3(.06,.33,.31)*smoothstep(.97,1.,vessels)*(corner+temple);
-  vec3 color = mix(brown,sclera,white);
+  vec3 color = mix(hazel,sclera,white);
   float shadow = (1.-.70*exp(-3.3*(1.-lid.y)))*(1.-.54*exp(-5.*lid.y));
   shadow *= 1.-.33*(temple+corner);
-  color *= shadow*(.42+.52*max(dot(N,key),0.));
+  // Light scattered through the cornea fills the lower iris. The upper lid
+  // casts a broader penumbra on the inset iris than on the exposed sclera.
+  float diffuse=.46+.49*max(dot(N,key),0.);
+  float irisLight=(.55+.45*shadow)*(.46+.42*diffuse);
+  irisLight*=1.-.65*smoothstep(.26,.95,lid.y);
+  color *= mix(irisLight,shadow*diffuse,white);
   color *= 1.-.17*smoothstep(.56,.97,r)*(1.-white);
   float upper = smoothstep(.78,1.,lid.y);
   float lower = 1.-smoothstep(.0,.21,lid.y);
@@ -112,13 +143,13 @@ void main(){
   float glint=exp(-ring*ring)*(.099/lineWidth)+.042*pow(spec,90.);
   vec3 softbox = frontLight;
   vec3 separation = reflected-softbox;
-  float fill = .50*exp(-dot(separation*vec3(7.5,18.,7.5),separation*vec3(7.5,18.,7.5)));
+  float fill = .20*exp(-dot(separation*vec3(7.5,18.,7.5),separation*vec3(7.5,18.,7.5)));
   // A second far window catches the cornea as the face turns away from the key.
   vec3 windowDelta = (reflected-windowLight)*vec3(8.,17.,8.);
-  fill += .28*exp(-dot(windowDelta,windowDelta));
+  fill += .11*exp(-dot(windowDelta,windowDelta));
   float tear = lid.y-.095;
   float meniscus = exp(-460.*tear*tear);
-  float reflection = .087*pow(max(0.,dot(reflected,normalize(vec3(.3,.46,.8)))),9.);
+  float reflection = .049*pow(max(0.,dot(reflected,normalize(vec3(.3,.46,.8)))),9.);
   color += vec3(1.,.96,.89)*(glint+fill+reflection+meniscus*(.022+.11*spec*spec))*(1.-upper);
   color = mix(vec3(.066,.024,.021),color,smoothstep(.14,.31,opening));
   if(style>0.) color = vec3(.48)*(.5+.55*max(dot(N,key),0.));

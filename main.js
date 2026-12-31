@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import {setup} from './interface.js?v=13cff10b0d05'
+import {setup} from './interface.js?v=cdb9ee3bd8a7'
+import {soundtrack} from './sound.js?v=cdb9ee3bd8a7'
 
 const $=id=>document.getElementById(id), canvas=$('stage'),clamp=THREE.MathUtils.clamp
 const V=THREE.Vector3, up=new V(0,1,0)
@@ -66,7 +67,7 @@ async function launch(){
  const parts={}
  let count=0
  await Promise.all(names.map(async n=>{
-   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=13cff10b0d05')
+   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=cdb9ee3bd8a7')
    parts[id]=await mod['create'+n](tier==='eco'&&n!=='Hair'?{...params,tier:'low'}:params)
    $('loading').textContent='Building the portrait · '+ ++count+' / 5'
  }))
@@ -112,10 +113,30 @@ async function launch(){
  const api={...params,parts,state,seek,pause,resize,orbit,zoom,home}
  const ui=setup(api)
  if(query.has('t')){pause();seek(+query.get('t')||0)}
+ const sound=soundtrack(state,duration)
  window.strand=api
  const turnAxis=new V(.12,1,.18).normalize(),gestureQ=new THREE.Quaternion(),angular=new V()
+ const nodAxis=new V(1,0,0)
+ // Zero velocity and acceleration at each end. Compute angular inertia
+ // from the same curve as the nod, even if the display drops a frame.
+ function dip(t,start,duration,amplitude) {
+   const u=clamp((t-start)/duration,0,1)
+   angular.x+=amplitude*60*u*(1-u)*(1-2*u)/(duration*duration)
+   return amplitude*u*u*u*(10+u*(6*u-15))
+ }
  function shake(){
    state.shakePose=state.inertia=null
+   state.pitch=0
+   if(state.mode!=='play'||state.reset||state.flip>=2.95)state.flip=null
+   if(state.flip!=null){
+     angular.set(0,0,0)
+     const t=state.flip,power=.68+.36*state.strength
+     state.pitch=dip(t,0,.68,power)+dip(t,1.46,.53,-1.1*power)+dip(t,1.99,.47,.1*power)
+     state.shakePose=gestureQ.setFromAxisAngle(nodAxis,state.pitch)
+     state.inertia=angular
+     state.flip+=state.dt
+     return
+   }
    if(state.mode!=='play'||state.reset||state.shake>=1.24)state.shake=null
    if(state.shake==null)return
    // Two side-to-side turns eased in and out. Use the analytic acceleration
@@ -164,6 +185,7 @@ async function launch(){
        state.time+=elapsed*state.rate
        if(state.time>=duration){state.time%=duration;state.seek=true}
      }
+     sound()
      const next=[state.playing,state.time,state.mode,state.view,state.lightAngle,state.tool,state.scatter,state.roughness,state.pupil,state.look].join('/')
      if(renderNext||signature!==next||state.seek||state.reset||state.mode==='play'){
        draw();signature=next

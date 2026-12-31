@@ -7,8 +7,8 @@ const V = THREE.Vector3
 const rad = Math.PI / 180
 // [frame, side°, arc°, twist°, clearance, x offset, y offset, z offset, curl]
 const paths = {
-  back: [[0,0,32,-2],[.35,0,63,1],[.71,0,99,0],[1,0,129,6,1]],
-  side: [[0,19,37,-21],[.36,28,62,-15],[.7,42,88,-11],[1,48,124,-12,.6]],
+  back: [[0,0,32,-2],[.35,0,63,1],[.71,0,110,0],[.9,0,137,4,.1],[1,0,148,6,.58]],
+  side: [[0,19,37,-21],[.36,28,62,-15],[.7,42,99,-11],[.9,46,132,-12,.04],[1,48,146,-12,.47]],
   right: [[0,28,36,-26],[.36,40,54,-22],[.72,57,83,-17],[1,63,115,-17,.6]],
   left: [[0,-33,37,43],[.34,-51,58,39],[.68,-61,90,43],[1,-64,128,55,.75]],
   draw: [[0,-5,37,20],[.28,-21,39,25,.1,0,0,.6],[.68,-32,33,27,.5,-2.5,0,1.75],[1,-27,22,27,.65,-6,-2,1.75]],
@@ -52,7 +52,11 @@ for(let i=0;i<strokes.length;i++){
   const t=tracks[+hand]
   const p=paths[name].map(([u,a,b,c,h=0,...rest])=>{
     const clearance=(offset.get(start)||0)*(u===0?.44:u===1?.47:1)
-    return key(start+(end-start)*u,a+across,b,c+twist,h+clearance,...rest)
+    // The first, slicker pass has less bulk to support the paddle after
+    // it crosses the crown. Ease into the tighter rear contour.
+    const contour=start===235?.87*THREE.MathUtils.smoothstep(u,.39,.84):0
+    const releaseLift=start===469&&u===1?.16:0
+    return key(start+(end-start)*u,a+across,b,c+twist,h+clearance-contour+releaseLift,...rest)
   })
   if(i>0 && start!==941) {
     const [f,a,b,c] = t.at(-1)

@@ -2,9 +2,9 @@
 
 [Play the interactive portrait](https://mcbradd.github.io/Strand-Lab/) · [Fiber microscope](https://mcbradd.github.io/Strand-Lab/fiber.html) · [Research notes](https://mcbradd.github.io/Strand-Lab/research/)
 
-This browser study reconstructs a 38.97-second iPhone performance as an animated 3D portrait. Drag to orbit around the eyes. Scroll or pinch to move closer. Pause and use the timeline to inspect a brush pass. In Playground, comb the hair, lift a lock, turn on the wind or shake the head. Open Breakdown to inspect the curves and surface geometry, move the light and adjust skin diffusion or pupil size.
+This browser study reconstructs a 38.97-second iPhone performance as an animated 3D portrait. Drag to orbit around the eyes. Scroll or pinch to move closer. Pause and use the timeline to inspect a brush pass. In Playground, comb the hair, lift a lock, turn on the wind, shake the head or try Flip in profile. Open Breakdown to inspect the curves and surface geometry, move the light and adjust skin diffusion or pupil size.
 
-The animation uses a fixed 1,169-frame performance cache. An additional turn and still photographs constrain the profile, nape, skin and clothing. The groom and prop paths are authored to the action. The camera is stabilized and pulls back for hand contact until you move it. Hidden contours, individual fiber contact, hand depth and optical properties are estimates. A defocused panorama supplies the room. The film has no audio. The source movie and production capture files stay local.
+The animation uses a fixed 1,169-frame performance cache. An additional turn and still photographs constrain the profile, nape, skin and clothing. The groom and prop paths are authored to the action. The camera is stabilized and pulls back for hand contact until you move it. Hidden contours, individual fiber contact, hand depth and optical properties are estimates. A defocused panorama supplies the room. The original narration and brushing sounds play in sync with the film. If autoplay is blocked, choose Enable sound. The speaker button remembers your mute choice. A separate brushing take guides the paddle, highlight placement, falling hair and iris colors. The source movie and production capture files stay local.
 
 ## Run locally
 

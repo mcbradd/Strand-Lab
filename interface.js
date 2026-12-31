@@ -1,4 +1,7 @@
 const glyphs={
+ volume:'M3 9H7L13 4V20L7 15H3ZM16 8Q20 12 16 16M19 5Q25 12 19 19',
+ silent:'M3 9H7L13 4V20L7 15H3ZM16 9L22 15M22 9L16 15',
+ flip:'M19 13C19 6 12 4 8 9C5 12 7 17 10 18L10 21L16 19L18 15M4 13Q1 5 10 3Q17 1 21 7M17 7H21V3M10 13L11 14M13 16L14 17',
  shake:'M7 6C4 11 5 19 11 20C17 21 19 15 18 8C17 3 10 2 7 6M9 10H10M14 10H15M10 15Q12 17 14 15M3 5Q0 11 3 16M21 5Q24 11 21 16',
  film:'M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17',
  brush:'M4 20C6 17 4 14 9 14L11 16C11 21 7 21 4 20ZM9 14L18 3Q22 1 21 6L11 16',
@@ -32,7 +35,8 @@ export function setup(api){
   ['Light on hair','Move the key light. Each highlight follows the direction of the fiber. The shader estimates a pale surface reflection, a tinted internal reflection and light coming through from behind. Silver strands absorb less light.'],
   ['Skin and expression','MediaPipe follows 478 facial landmarks. Photographs supply skin color. As the light moves, the shader estimates how far each color spreads under a curved patch of skin. Red travels farther. Lower diffusion to see the change along the nose. Roughness controls the width of the highlights.'],
   ['Eyes','Light bends at a curved cornea above a recessed iris. Enlarge the pupils to compress the colored fibers, or turn the key light to move its ring reflection. Follow camera replaces the recorded gaze within a limited arc.'],
-  ['Motion and reconstruction','This 38.97-second study uses a 30 fps iPhone take. Tracking bridges 53 uncertain head poses and 79 expression samples. The paddle and hand follow 26 brush strokes and four hand gestures. Contact depth and hidden surfaces are estimates. The camera orbits the midpoint between the eyes.'],
+  ['Flip and shake','Try Flip in Playground from a side view. As the head tips forward, longer locks bend toward gravity. A spring delays the ends on the way back. Shake drives the same guides with angular acceleration. Add wetness to damp the rebound.'],
+  ['Motion and reconstruction','The original 30 fps take sets the clock for 26 strokes and four hand gestures. Tracking bridges 53 uncertain head poses and 79 expression samples. A separate brushing take guides the paddle angle, highlights, and fall of the forelock. Depth and hidden surfaces are estimates. The camera orbits the midpoint between the eyes.'],
   ['Studio and controls','A wide-angle phone sweep supplies the blurred studio colors and indirect light. Screen contents are removed. The panorama rotates with the view and has no positional parallax. Space pauses the film, arrow keys step frames, H restores the front view and Esc closes this panel.']
  ]
  for(const [heading,copy] of notes){
@@ -123,7 +127,8 @@ export function setup(api){
    for(const id of ['film','play'])$(id).setAttribute('aria-pressed',next===id)
  }
  click('play',()=>mode('play'));click('film',()=>mode('film'));click('reset',reset)
- click('shake',()=>{s.shake=0})
+ click('shake',()=>{s.flip=null;s.shake=0})
+ click('flip',()=>{s.shake=null;s.flip=0})
  click('home',api.home)
  click('near',()=>api.zoom(.84));click('far',()=>api.zoom(1.19))
  click('toggle',()=>{s.playing=!s.playing})
@@ -145,6 +150,7 @@ export function setup(api){
  })
  function display(){
    $('shake').disabled=s.shake!=null
+   $('flip').disabled=s.flip!=null
    const i=chapters.findLastIndex(([t])=>s.time>=t)
    if(i!==prev){prev=i;$('number').textContent='0'+(i+1);$('title').textContent=chapters[i][1];Array.from($('beats').children).forEach((b,j)=>b.setAttribute('aria-current',j===i))}
    const current=s.playing?'Pause':'Play'

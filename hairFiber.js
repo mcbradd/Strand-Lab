@@ -5,7 +5,7 @@ import * as THREE from 'three'
 const vertexShader=`
   attribute vec4 strand;
   attribute vec4 dye;
-  attribute float warmth;
+  attribute vec4 tone; // honey, cropped, frontal fringe, silver
   uniform sampler2D paths;
   uniform vec3 key;
   uniform float wet;
@@ -40,11 +40,18 @@ const vertexShader=`
     float gather=direction.w*shrink*mix(.31,1.,smoothstep(.1,.62,right.w));
     vec2 curl=vec2(sin(wave),cos(wave*1.24));
     vec2 disc=strand.yz*gather+frizz*curl;
-    float scuff=fly*(.54+.6*t)*sin(3.14159*t)*min(1.,right.w*.51);
+    float scuff=fly*(.54+.6*t+tone.z*(.36+.56*roughness))*sin(3.14159*t)*min(1.,right.w*.51);
     disc+=scuff*vec2(cos(14.0*f),sin(14.0*f))*(1.0-wet);
     float taper=1.-smoothstep(.58+f*.27,1.,t);
     float shorten=(f-.58)*right.w*t*t;
     vec3 p=center.xyz+(1.0-guides)*(disc.x*U+disc.y*B+shorten*T);
+    // Fill the close-cut rows by spreading individual hairs along the skin.
+    if(tone.y>.3 && guides<.5) {
+      float spread=tone.y*smoothstep(.1,.45,right.w)*(1.-smoothstep(.67,1.1,right.w));
+      p.y+=spread*(f-.5)*(.54+1.02*t);
+      vec3 q=p+vec3(0.,0.,7.);
+      p+=q*spread*max(0.,(1.011+.012*f)/length(q/vec3(7.65,10.6,9.5))-1.);
+    }
     if(t<.13 && guides<.5) {
       vec3 q=p+vec3(0.,0.,7.);
       q*=mix((.976+.022*f)/length(q/vec3(7.65,10.6,9.5)),1.,smoothstep(.0,.13,t));
@@ -57,7 +64,7 @@ const vertexShader=`
     float pixelWorld=max(.00001,-2.*v.z/(projectionMatrix[1][1]*heightPx));
     float width=diameter*(.63+.64*f)*(.21+.79*smoothstep(.0,.13,t))*(1.-fly*.35)*taper;
     float radius=max(width*.5,.44*pixelWorld)*(.4+.6*taper);
-    float opacity=clamp(width/(2.*radius),.88,1.);
+    float opacity=clamp(width/(2.*radius),.88,1.)*(1.-tone.y*.25*(1.-f)-fly*.23);
     #ifndef COVERAGE
       radius=max(width*.5,.34*pixelWorld)*sqrt(taper);
     #endif
@@ -70,17 +77,21 @@ const vertexShader=`
     float sky=clamp(dot(N,mat3(viewMatrix)*vec3(0.,1.,0.))*.55+.6,0.,1.);
     float direct=clamp(.48+.66*dot(N,light),.05,1.);
     float ao=mix(center.w,max(.38,center.w),smoothstep(11.,17.,-p.z));
-    ao=max(ao,.72*(1.-smoothstep(.4,.76,right.w)));
+    ao=max(ao,.64*(1.-smoothstep(.4,.76,right.w)));
+    direct*=1.-.19*tone.y;
     gloss=vec4(sky,direct,ao,f);
     edge=vec2(position.z,opacity*(1.-smoothstep(.76+.17*f,1.,t))*(.19+.81*smoothstep(.0,.044+.08*(1.-f),t)));
     pigment=dye.rgb*mix(vec3(.73,.72,.75),vec3(1.26,1.17,1.06),t)*(1.-.5*wet);
     // Keratin and scatter from the skin soften contrast in the first mm.
     pigment+=vec3(.023,.017,.012)*smoothstep(.51,.96,t)*smoothstep(1.22,2.6,right.w)*(.22+1.15*f);
-    float lights=warmth*smoothstep(.22+.18*f,.69+.21*f,t);
-    pigment=mix(pigment,vec3(.58,.345,.147)*(.72+.51*f)*(1.-.46*wet),lights);
+    // A few fine threads run through to the tip. Adjacent fibres fade sooner.
+    float lights=tone.x*smoothstep(.09+.19*f,.38+.17*f,t);
+    lights*=1.-.82*smoothstep(.49+.5*f,.93+.34*f,t);
+    pigment+=tone.w*tone.z*vec3(.047,.052,.058)*(1.-smoothstep(.06,.47,t))*(1.-.46*wet);
+    pigment=mix(pigment,vec3(.69,.408,.196)*(.72+.51*f)*(1.-.46*wet),lights);
     float growth=smoothstep(.0,1.16,t*right.w*7.4);
-    pigment+=vec3(.043,.027,.02)*(1.-smoothstep(.37,.68,right.w));
-    pigment=mix(vec3(.206,.113,.081)*(.58+.5*f),pigment,.27+.73*growth);
+    pigment+=vec3(.018,.014,.012)*(1.-smoothstep(.37,.68,right.w));
+    pigment=mix(vec3(.189,.119,.093)*(.58+.5*f)*(1.-.37*tone.y),pigment,.27+.73*growth);
     if(guides>.5)edge.y=1.;
   }
 `
@@ -149,22 +160,30 @@ export function fibers(data,guides,segments,family,diameter,rand,msaa) {
   geometry.setIndex(idx)
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
   const count=family*guides.length, strands=new Float32Array(count*4), dyes=new Float32Array(count*4)
-  const bleached=new Float32Array(count)
+  const tones=new Float32Array(count*4)
   for(let i=0;i<count;i++){
     const k=i%guides.length, g=guides[k]
     const angle=rand()*6.2832
     const radius=Math.sqrt(rand())*g.width
-    const fly=rand()<.029?.23+rand()*.75:0
-    const silver=rand()<(g.clip?.032:g.silver)
-    const b=g.brightness*(.66+rand()*.65)*(1-.14*g.rear)*(1-.19*g.temple)*(g.clip?1.47:1)
+    const loose=rand()<.029?.23+rand()*.75:0
+    const fly=loose||((i*47)%103<5?g.hairline*.68:0)
+    const silver=rand()<(g.clip?.087:g.silver*(1.-.18*g.hairline))
+    const b=g.brightness*(.66+rand()*.65)*(1-.14*g.rear)*(1-.19*g.temple)*(g.clip?1.26:1)
     const separation=Math.abs(Math.sin(i*3.45135+g.phase*2.91))
-    bleached[i]=g.band?(g.band===3?.74:.66)*(.048+.94*separation**3):(.038+.277*Math.max(0,g.lock)*g.front)*g.top*separation
+    // Viewed from behind, the bleached lock is to the left of centre.
+    // Its two ribbons overlap when slick and separate when released.
+    const main=g.band===1||g.band===2
+    const streak=Math.exp(-((g.root.x-5.34)**2)*4.7-((g.root.z+3.92)**2)*.36)
+    const ribbon=g.band===1?.48+.39*g.lock:.78+.15*g.lock
+    const honey=main?ribbon*(.12+.88*separation**2)
+      :(.012+.094*Math.max(0,g.lock)*g.front+.86*streak)*g.top*separation**2
+    tones.set([honey,g.cropped,g.hairline,silver?1:0],i*4)
     strands.set([k,radius*Math.cos(angle),radius*Math.sin(angle),fly],i*4)
-    dyes.set(silver?[.164*b,.153*b,.144*b,rand()]:[.064*b,.047*b,.036*b,rand()],i*4)
+    dyes.set(silver?[.167*b,.162*b,.16*b,rand()]:[.052*b,.041*b,.038*b,rand()],i*4)
   }
   geometry.setAttribute('strand',new THREE.InstancedBufferAttribute(strands,4))
   geometry.setAttribute('dye',new THREE.InstancedBufferAttribute(dyes,4))
-  geometry.setAttribute('warmth',new THREE.InstancedBufferAttribute(bleached,1))
+  geometry.setAttribute('tone',new THREE.InstancedBufferAttribute(tones,4))
   geometry.instanceCount=count
   const mesh=new THREE.Mesh(geometry,material)
   mesh.frustumCulled=false

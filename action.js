@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {sampleAction, sampleContact} from './actionTrack.js?v=13cff10b0d05'
+import {sampleAction, sampleContact} from './actionTrack.js?v=cdb9ee3bd8a7'
 
 const V = THREE.Vector3
 const {sin,cos,PI}=Math
@@ -14,52 +14,75 @@ function add(parent,geometry,material,name) {
 }
 
 function brush(parent,small) {
-  const lacquer=standard(0xb5a991,.3,{metalness:.27})
-  const rubber=standard(0x221f1e,.77)
-  const pin=standard(0x191919,.38)
-  function shell(x,y,r,d,z,material,name){
-    const s=new THREE.Shape()
-    s.moveTo(-x+r,-y)
-    s.lineTo(x-r,-y).quadraticCurveTo(x,-y,x,-y+r)
-    s.lineTo(x,y-r).quadraticCurveTo(x,y,x-r,y)
-    s.lineTo(-x+r,y).quadraticCurveTo(-x,y,-x,y-r)
-    s.lineTo(-x,-y+r).quadraticCurveTo(-x,-y,-x+r,-y)
-    const g=new THREE.ExtrudeGeometry(s,{depth:d,bevelThickness:d*.57,bevelSize:d*.56,bevelSegments:5,curveSegments:7})
-    return add(parent,g,material,name).position.set(0,0,z)
-  }
-  shell(5.72,3.38,1.33,.61,2.89,lacquer,'Paddle • satin champagne')
-  shell(5.54,3.24,1.29,.33,2.37,rubber,'Pneumatic base')
-  // Elliptical cross section, thumb swell and hanging end.
-  const profile=[[-18,0,0],[-17.84,.65,.43],[-17.47,1.08,.68],[-17.12,1.18,.74],[-16.6,1.2,.76],
-    [-14.3,1.11,.69],[-11.8,1.15,.73],[-8.1,1.22,.78],[-7.25,1.33,.74],[-6.58,1.62,.68],[-6.05,2.27,.61],[-5.51,2.87,.58],[-4.6,2.86,.56]]
-  const pos=[], idx=[]
-  profile.forEach(([x,w,h],i)=>{
-    for(let j=0;j<28;j++){
-      const a=j*PI/14, k=i*28+j, l=i*28+(j+1)%28
-      pos.push(x,w*cos(a),3.15+h*sin(a))
-      if(i)idx.push(k-28,l-28,k,l-28,l,k)
-    }
-  })
-  const handle=new THREE.BufferGeometry()
-  handle.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
-  handle.setIndex(idx)
-  handle.computeVertexNormals()
-  add(parent,handle,lacquer,'Grip')
-  // Pins are concentric staggered rows, with a slight outward splay.
+  const lacquer=standard(0x969b82,.33,{metalness:.23})
+  const rubber=standard(0x232630,.66)
+  const pin=standard(0x141924,.32)
+  // One continuous injection-moulded outline, including the shoulders
+  // narrowing into the neck and the through-hole in the thumb swell.
+  const outline=new THREE.Shape()
+  outline.moveTo(5.74,0)
+  outline.lineTo(5.74,2.08)
+  outline.bezierCurveTo(5.74,3.42,5.16,3.82,4.04,3.82)
+  outline.lineTo(-4.22,3.82)
+  outline.bezierCurveTo(-6.04,3.82,-5.49,1.48,-7.64,1.04)
+  outline.bezierCurveTo(-11.1,.56,-12.5,1.24,-14.56,1.17)
+  outline.bezierCurveTo(-17.2,1.11,-17.74,.55,-17.74,0)
+  outline.bezierCurveTo(-17.74,-.55,-17.2,-1.11,-14.56,-1.17)
+  outline.bezierCurveTo(-12.5,-1.24,-11.1,-.56,-7.64,-1.04)
+  outline.bezierCurveTo(-5.49,-1.48,-6.04,-3.82,-4.22,-3.82)
+  outline.lineTo(4.04,-3.82)
+  outline.bezierCurveTo(5.16,-3.82,5.74,-3.42,5.74,-2.08)
+  outline.lineTo(5.74,0)
+  const eye=new THREE.Path()
+  eye.absarc(-16.22,0,.66,0,2*PI,true)
+  outline.holes.push(eye)
+  const shell=new THREE.ExtrudeGeometry(outline,{depth:.49,bevelThickness:.36,bevelSize:.28,
+    bevelSegments:7,curveSegments:14})
+  add(parent,shell,lacquer,'Satin olive paddle').position.z=2.91
+
+  // Five rows of soft raised grip dots wrap both faces of the handle.
+  const band=new THREE.Shape()
+  band.moveTo(-9.34,-1.03)
+  band.lineTo(-6.85,-1.42).lineTo(-6.85,1.42).lineTo(-9.34,1.03)
+  band.closePath()
+  const collar=new THREE.ExtrudeGeometry(band,{depth:1.19,bevelThickness:.1,bevelSize:.13,
+    bevelSegments:4,curveSegments:6})
+  add(parent,collar,rubber,'Non-slip collar').position.z=2.56
   const matrix=new THREE.Matrix4(),dir=new V(),q=new THREE.Quaternion(),p=new V()
-  const brushSize=small?8:12
-  const pins=new THREE.InstancedMesh(new THREE.CylinderGeometry(.046,.076,1,small?4:7),pin,460)
-  const tips=new THREE.InstancedMesh(new THREE.SphereGeometry(.087,small?5:7,4),pin,460)
+  const dots=new THREE.InstancedMesh(new THREE.SphereGeometry(.145,small?5:9,6),rubber,50)
+  let dot=0
+  for(const side of [-1,1])for(let i=0;i<5;i++)for(let j=-2;j<=2;j++){
+    dots.setMatrixAt(dot++,matrix.makeTranslation(-9.08+i*.49,j*(.454+.037*i),3.155+side*.657))
+  }
+  dots.name='Raised grip texture'
+  parent.add(dots)
+
+  const pad=new THREE.Shape()
+  const x=5.22,y=3.25,r=1.33
+  pad.moveTo(-x+r,-y)
+  pad.lineTo(x-r,-y).quadraticCurveTo(x,-y,x,-y+r)
+  pad.lineTo(x,y-r).quadraticCurveTo(x,y,x-r,y)
+  pad.lineTo(-x+r,y).quadraticCurveTo(-x,y,-x,y-r)
+  pad.lineTo(-x,-y+r).quadraticCurveTo(-x,-y,-x+r,-y)
+  const cushion=new THREE.ExtrudeGeometry(pad,{depth:.28,bevelThickness:.175,bevelSize:.225,
+    bevelSegments:5,curveSegments:9})
+  add(parent,cushion,rubber,'Pneumatic cushion').position.z=2.38
+
+  // Staggered field with clipped corners, spreading edge pins and a
+  // gently convex envelope. Use the same contact envelope at every tier.
+  const pins=new THREE.InstancedMesh(new THREE.CylinderGeometry(.048,.068,1,small?4:7),pin,300)
+  const tips=new THREE.InstancedMesh(new THREE.SphereGeometry(.094,small?5:7,4),pin,300)
   const up=new V(0,1,0)
   let k=0
-  for(let j=-brushSize;j<=brushSize;j++){
+  for(let j=-9;j<=9;j++){
     for(let i=-7;i<=7;i++){
-      const x=(j+.29*(i%2))*5.16/brushSize, y=i*.423
-      if(Math.max(Math.abs(x)-4.32,0)**2+Math.max(Math.abs(y)-2.16,0)**2>1.18) continue
-      const h=2.29-.22*(x*x/28+y*y/9)
-      dir.set(.052*x,.076*y,-h)
+      const x=(j+.32*(i%2))*.542, y=i*.421
+      if(Math.max(Math.abs(x)-3.79,0)**2+Math.max(Math.abs(y)-1.81,0)**2>1.73) continue
+      const sx=x/4.92,sy=y/2.95
+      const h=2.28-.42*sx*sx-.27*sy*sy
+      dir.set(.64*sx**3,.54*sy**3,-h)
       q.setFromUnitVectors(up,dir.clone().normalize())
-      p.set(x,y,2.29).addScaledVector(dir,.5)
+      p.set(x,y,2.28).addScaledVector(dir,.5)
       pins.setMatrixAt(k,matrix.compose(p,q,new V(1,dir.length(),1)))
       p.addScaledVector(dir,.5)
       tips.setMatrixAt(k++,matrix.makeTranslation(p.x,p.y,p.z))
@@ -72,7 +95,7 @@ function brush(parent,small) {
 }
 
 async function hand(parent,rake,map) {
-  const url=new URL('./assets/action-'+(rake?'rake':'grip')+'.bin?v=13cff10b0d05',import.meta.url)
+  const url=new URL('./assets/action-'+(rake?'rake':'grip')+'.bin?v=cdb9ee3bd8a7',import.meta.url)
   const data=await (await fetch(url)).arrayBuffer()
   const [nv,nt]=new Uint32Array(data,0,2)
   const occlusion=new Uint8Array(data,8+nv*6+nt*6,nv)
@@ -296,7 +319,7 @@ export async function createAction({scene,head,tier}){
     if(!pose)return
     if(!dressed){
       scene.traverse(o=>{
-        if(o.material?.name==='Heathered fleece'&&o.material.map){
+        if(o.material?.name==='Sleeve stripes'&&o.material.map){
           sleeve[1]=o.material
         }
       })

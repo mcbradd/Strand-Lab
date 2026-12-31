@@ -312,12 +312,15 @@ export function grow(count,segments) {
     const rear=ease(-10.16,-13.06,root.z),low=ease(1.97,-1.53,y)
     const gold=Math.cos(phase)>.61&&root.z< -2&&root.z> -7.57&&y>7.37
     const band=!gold?0:root.x>2.15&&root.x<4.3?1:root.x>0&&root.x<1.94?2:root.x<-.2&&root.x>-3.1?3:0
-    const silver=(.04+.091*temple+.063*front+.08*ease(7,4,y)*front+.037*lock)*(1-.47*rear)
+    // Local pigment follows the root, including on locks that cross the part.
+    const hairline=ease(1.82,.06,y-y0)*front
+    const silver=(.037+.123*temple+.04*front+.128*hairline+.067*ease(7,4,y)*front+.034*lock)*(1-.57*rear)
+    const cropped=max(temple,low*rear,border?.91:0,clip?1:0)
     if(rear>0) length=mix(length,mix(y+8.2,5.97,low),rear)
     if(band)length=max(length,19.87)
     if(clip)length=y+1.92
     if(border)length=3.13+.69*lift+.75*lock
-    const group={root,top,phase,lift,length,lock,silver,front,temple,band,rear,clip,
+    const group={root,top,phase,lift,length,lock,silver,front,temple,band,rear,clip,cropped,hairline,
       width:width*(edge?.39:concentrated?.53:.67)*(.77+rand()*.42)*(1-temple*.39)*(band?.41:clip?.31:border?.52:1),
       brightness:.82+rand()*.34+.17*lock,part:.92+.74*sin(root.z*.39)+.34*sin(phase)}
     guides.push(group)

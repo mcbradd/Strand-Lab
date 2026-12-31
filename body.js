@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { sampleAction } from './actionTrack.js?v=13cff10b0d05'
-import { diffusionTexture, applySkinDiffusion } from './skin.js?v=13cff10b0d05'
+import { sampleAction } from './actionTrack.js?v=cdb9ee3bd8a7'
+import { diffusionTexture, applySkinDiffusion } from './skin.js?v=cdb9ee3bd8a7'
 
 const { PI, sin, cos, exp, abs, pow } = Math
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -704,6 +704,7 @@ export async function createBody({scene, head, tier}) {
   const normals = neck.mesh.geometry.attributes.normal
   const anchor = V()
   const smoothNormal = V()
+  const relativeHead = new THREE.Quaternion()
   let jaw, joints
 
   // Bind an angular strip to the nearest point on the lower head. The
@@ -750,12 +751,15 @@ export async function createBody({scene, head, tier}) {
     sleeves[1].visible = !action || !action.hand
     const t = state.time
     const breath = .5 + sin(t*1.66-.27)*.11 + sin(t*2.4)*.05
-    root.position.y = breath
-    root.position.z = -3.15
-    const headQ = head.quaternion
+    // A forward toss includes a lean from the shoulders. Solve the neck in
+    // that moving frame, keeping the head's world-space eye pivot fixed.
+    root.position.set(0,breath,-3.15)
+    root.rotation.x=(state.pitch||0)*.61
+    const headQ=relativeHead.copy(root.quaternion).invert().multiply(head.quaternion)
     if (!jaw) attach()
     chin.set(0,-11.9,-.85).applyQuaternion(headQ).sub(root.position)
     light.set(6,5,5).applyAxisAngle(up,state.lightAngle || 0).normalize()
+    if(state.pitch)light.applyAxisAngle(point.set(1,0,0),-root.rotation.x)
     for (let i=0;i<=neck.nx;i++) {
       const a = (i/neck.nx*2-1)*PI
       if (jaw) {
@@ -798,6 +802,7 @@ export async function createBody({scene, head, tier}) {
       }
     }
     neckPositions.needsUpdate = true
+    root.position.applyQuaternion(root.quaternion)
     skinColor.needsUpdate = true
     neck.smooth()
     // Spread the jaw normal into the neck over the first few centimetres.
