@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import {applySkinDiffusion, diffusionTexture} from './skin.js?v=a54ade7ad204';
+import {applySkinDiffusion, diffusionTexture} from './skin.js?v=13cff10b0d05';
 
 // Profile-matched auricle in centimetres, with the posterior edge at positive u.
 // Each contour runs around the rim from the root of the helix to the lobe.
@@ -8,7 +8,7 @@ const outline = [
   [-1.56, .22], [-1.58, 1.14], [-1.29, 2.26], [-.57, 2.95],
   [.28, 3.11], [1.12, 2.69], [1.54, 1.85], [1.72, .43],
   [1.64, -.81], [1.25, -1.77], [.66, -2.37], [-.24, -2.57],
-  [-.49, -2.72], [-1.07, -2.99], [-1.4, -2.99], [-1.67, -2.78], [-1.73, -1.66], [-1.53, -.75]
+  [-.49, -2.71], [-1.04, -2.96], [-1.51, -2.96], [-1.86, -2.52], [-1.89, -1.66], [-1.53, -.75]
 ];
 
 // Tapered cartilage ridges. Each knot specifies u, height, width and relief.
@@ -65,10 +65,10 @@ function auricle(side, tier) {
   const segments = tier === 'high' ? 144 : tier === 'medium' ? 100 : 72;
   const rings = segments / 2;
   const positions = [], colors = [], uv = [], indices = [];
-  const tone = new THREE.Color(0xb9826e);
+  const tone = new THREE.Color(0xb78879);
   const vertex = (u, v, angle) => {
     const front = Math.max(0, Math.cos(angle));
-    const lobe = gaussian(u, v, -.51, -2.17, 1.13, .68);
+    const lobe = gaussian(u, v, -.58, -2.20, 1.24, .76);
     const concha = gaussian(u, v, -.15, -.54, .81, .85);
     const canal = gaussian(u, v, -.63, -.7, .31, .29);
     const hollow = gaussian(u, v, -.25, 1.64, .62, .69);
@@ -83,13 +83,13 @@ function auricle(side, tier) {
     const posterior = .32 * concha + .12 * hollow - .1 * crevice;
     const depth = .15 + .4 * u + .048 * v - .1 * lobe - .62 * root + thickness * Math.cos(angle)
       - back * posterior + front * (relief - .33 * concha - .21 * canal - .26 * hollow - .22 * crevice - .15 * scapha - .21 * notch - .09 * crease);
-    const attachment = gaussian(u, v, -1.36, -2.76, .59, .7);
+    const attachment = gaussian(u, v, -1.23, -2.49, 1.05, .96);
     const outer = gaussian(u, v, .11, 2.73, .76, .83);
     const tragus = gaussian(u, v, -1.1, -.25, .58, .85);
     const z = -10.7 - u - .08 * v + .37 * tragus + .45 * attachment + .14 * outer;
-    const join = gaussian(u, v, -1.72, -2.45, .38, .57);
+    const join = gaussian(u, v, -1.90, -2.13, .51, .86);
     const x = 7.55 + depth + .65 * outer - .32 * tragus + .66 * attachment + .38 * front * lobe;
-    positions.push(side * (x - .43 * join), -2.52 + v, z);
+    positions.push(side * (x - .88 * join), -2.52 + v, z);
     uv.push(u / 4 + .5, v / 7 + .5);
     const shadow = 1 - back * (.17 * concha + .12 * hollow) - front *
       (.57 * concha + .33 * canal + .41 * hollow + .24 * crevice + .22 * scapha
@@ -157,7 +157,7 @@ export function createEars({head, tier, skin}) {
     const lines = gaussian(u, v, -1.12, -1.78, .4, .65)
       * Math.pow(Math.max(0, Math.cos(49 * u + 12 * v + Math.sin(6 * v))), 6);
     pores[i] = 127 + grain * 158 - lines * 57;
-    const tone = 231 + grain * 32 + mottling * 7 - lines * 19;
+    const tone = Math.min(250,231 + grain * 38 + mottling * 8 - lines * 19);
     pigment.set([tone, tone - 4 * mottling, tone - 3 * mottling, 255], i * 4);
   }
   const bumpMap = new THREE.DataTexture(pores, 256, 256, THREE.RedFormat);
@@ -174,8 +174,19 @@ export function createEars({head, tier, skin}) {
     vertexColors: true, roughness: .65, specularIntensity: .43, map, bumpMap, bumpScale: .016
   });
   const response = diffusionTexture();
-  material.onBeforeCompile = shader => applySkinDiffusion(shader, response, skin?.userData.scatter ?? {value: 1});
-  material.customProgramCacheKey = () => 'earDiffusion01';
+  material.onBeforeCompile = shader => {
+    if (skin?.map) {
+      shader.uniforms.earSurface = {value: skin.map};
+      shader.fragmentShader = 'uniform sampler2D earSurface;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec2 detailUv = vec2(8.5+123.*vMapUv.x,64.5+390.*vMapUv.y)/1536.;
+        vec3 earDetail = texture2D(earSurface,detailUv).rgb;
+        diffuseColor.rgb *= clamp(.41+.59*earDetail/vec3(.45,.24,.18),vec3(.65),vec3(1.35));
+      `);
+    }
+    applySkinDiffusion(shader, response, skin?.userData.scatter ?? {value: 1});
+  };
+  material.customProgramCacheKey = () => skin?.map ? 'earDiffusion02' : 'earDiffusion01';
   const meshes = [-1, 1].map(side => {
     const mesh = new THREE.Mesh(auricle(side, tier), material);
     mesh.name = side < 0 ? 'Ear left' : 'Ear right';
@@ -185,19 +196,3 @@ export function createEars({head, tier, skin}) {
   });
   return {meshes, update() {}};
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

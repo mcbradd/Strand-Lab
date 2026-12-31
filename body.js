@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { sampleAction } from './actionTrack.js?v=a54ade7ad204'
-import { diffusionTexture, applySkinDiffusion } from './skin.js?v=a54ade7ad204'
+import { sampleAction } from './actionTrack.js?v=13cff10b0d05'
+import { diffusionTexture, applySkinDiffusion } from './skin.js?v=13cff10b0d05'
 
 const { PI, sin, cos, exp, abs, pow } = Math
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -59,8 +59,8 @@ function bands(sleeve=false) {
   let seed = 85413
   const jitter = () => (seed = Math.imul(1664525,seed) + 1013904223 >>> 0) / 4294967296
   for (let x=0;x<256;x++) {
-    const f = 1.5*sin(x*PI/4)+.89*sin(x*.6)+2.1*(jitter()-.5)
-    const drift = 4*sin(.046*x) + 7*cos(x*.021)
+    const f = .67*sin(x*PI/4)+.5*sin(x*.6)+1.38*(jitter()-.5)
+    const drift = 3.5*sin(.046*x) + 6.4*cos(x*.021)
     const stripe = (t,h,dye) => {
       ctx.fillStyle = dye
       ctx.fillRect(x,t+f+drift,1,h+1.1*f)
@@ -102,7 +102,7 @@ function complexion() {
   canvas.width = 1024
   canvas.height = 512
   const ctx = canvas.getContext('2d')
-  ctx.fillStyle = '#c58b70'
+  ctx.fillStyle = '#bd8c78'
   ctx.fillRect(0,0,1024,512)
   let seed = 1571
   const random = () => (seed = Math.imul(1664525,seed) + 1013904223 >>> 0) / 4294967296
@@ -355,7 +355,7 @@ export async function createBody({scene, head, tier}) {
     const jaw = peak((a-.045)/1.22) * peak((v-.41)/.29)
     const throat = peak(a/.41) * peak((v-.72)/.17)
     const collarShadow = peak((v-1)/.15)
-    const shade = .89 - .24*jaw - .16*throat - .23*collarShadow - .05*ease(-cos(a))
+    const shade = .89 - .18*jaw - .16*throat - .23*collarShadow - .05*ease(-cos(a))
     return [neckPoint(a,v*(collarV(a)+.042)),color('#ffffff').multiplyScalar(shade),[u,1-v],[12*u,5*v]]
   },true)
   const neckPositions = neck.mesh.geometry.attributes.position
@@ -536,6 +536,13 @@ export async function createBody({scene, head, tier}) {
     })
   }
   for (const side of [-1,1]) {
+    grid('Cowl underlayer',lining,30,8,(u,v)=>{
+      const p = hood(side,.19+.32*u,.046)
+      const inner = V(0,-18.4,-8.4)
+      p.lerp(inner,v)
+      p.y -= .72*sin(PI*v)
+      return [p,lime.clone().multiplyScalar(.22-.13*v),[3*u,v*.7]]
+    })
     grid('Inner throat fold',lining,44,14,(u,v)=>{
       const point = hood(side,u,0)
       const base = collar(side*mix(1.19,PI,u),.41)
@@ -694,9 +701,9 @@ export async function createBody({scene, head, tier}) {
   const chin = V()
   const light = V()
   const up = V(0,1,0)
-  const inverse = new THREE.Quaternion()
   const normals = neck.mesh.geometry.attributes.normal
   const anchor = V()
+  const smoothNormal = V()
   let jaw, joints
 
   // Bind an angular strip to the nearest point on the lower head. The
@@ -723,8 +730,12 @@ export async function createBody({scene, head, tier}) {
     }
     for(let i=0;i<neck.nx;i++){
       if (!Number.isFinite(distance[i])) {
-        let j=1
-        while (!Number.isFinite(distance[(i+j)%neck.nx])) j++
+        let j = 1
+        while (j<neck.nx && !Number.isFinite(distance[(i+j)%neck.nx])) j++
+        if (j===neck.nx) {
+          jaw = null
+          return
+        }
         joints[i] = joints[(i+j)%neck.nx]
       }
     }
@@ -738,7 +749,7 @@ export async function createBody({scene, head, tier}) {
     sleeves[0].visible = !action || action.hand
     sleeves[1].visible = !action || !action.hand
     const t = state.time
-    const breath = .78 + sin(t*1.66-.27)*.11 + sin(t*2.4)*.05
+    const breath = .5 + sin(t*1.66-.27)*.11 + sin(t*2.4)*.05
     root.position.y = breath
     root.position.z = -3.15
     const headQ = head.quaternion
@@ -781,25 +792,30 @@ export async function createBody({scene, head, tier}) {
         const depth = -moving.dot(light)
         const lateral = moving.addScaledVector(light,depth).length()
         const shadow = ease((6.4-lateral)/4.5) * ease((depth+2)/3.6) * ease((10-depth)/5)
-        const contact = .17*peak((v-.39)/.25) * peak((abs(a)-1.35)/.91)
-        const tint = restTone[k*3] * (1-.35*shadow-contact)
-        skinColor.setXYZ(k,tint*(1-.11*contact),tint*(1-.04*shadow+.18*contact),tint*(1-.04*shadow+.36*contact))
+        const contact = .16*peak((v-.41)/.23) * peak((abs(a)-1.53)/.97)
+        const tint = restTone[k*3] * (1-.31*shadow-contact)
+        skinColor.setXYZ(k,tint*(1-.14*contact),tint*(1-.04*shadow+.17*contact),tint*(1-.04*shadow+.31*contact))
       }
     }
     neckPositions.needsUpdate = true
     skinColor.needsUpdate = true
     neck.smooth()
-    // Blend the nape's shading into the cranium near the join.
-    inverse.copy(headQ).invert()
-    for (let k=0; k<neckPositions.count; k++) {
-      point.fromBufferAttribute(neckPositions,k).add(root.position).applyQuaternion(inverse)
-      const rear = ease((-point.z-2.5)/5.5)
-      if (!rear) continue
-      point.set(point.x/7.65,point.y/10.6,(point.z+7)/9.5)
-      const w = rear * .78 * ease((1.35-point.length())/.36)
-      point.set(point.x/7.65,point.y/10.6,point.z/9.5).normalize().applyQuaternion(headQ)
-      moving.fromBufferAttribute(normals,k).lerp(point,w).normalize()
-      normals.setXYZ(k,moving.x,moving.y,moving.z)
+    // Spread the jaw normal into the neck over the first few centimetres.
+    if (jaw) {
+      for (let i=0; i<=neck.nx; i++) {
+        smoothNormal.set(0,0,0)
+        for (let n=-2;n<=2;n++) {
+          const index = joints[(i+n+neck.nx)%neck.nx]
+          smoothNormal.addScaledVector(point.fromBufferAttribute(jaw.attributes.normal,index),3-abs(n))
+        }
+        smoothNormal.normalize().applyQuaternion(headQ)
+        for (let j=0; j<=neck.ny*.72; j++) {
+          const weight = .85 * (1-ease((j/neck.ny-.28)*2.32))
+          const k = j*(neck.nx+1)+i
+          moving.fromBufferAttribute(normals,k).lerp(smoothNormal,weight).normalize()
+          normals.setXYZ(k,moving.x,moving.y,moving.z)
+        }
+      }
     }
   }
   return {update, root, parts}

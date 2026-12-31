@@ -34,7 +34,7 @@ export function undercoat() {
     const a=(i/cols*2-1)*PI
     for(let j=0;j<=rows;j++){
       const clipper=ease(1.42,1.51,abs(a))*ease(1.74,1.6,abs(a))
-      const y0=boundary(a)-.18+.04*sin(90*a)-.12*clipper
+      const y0=boundary(a)-.13+.04*sin(90*a)-.12*clipper
       const side=ease(.52,1.07,abs(a))*ease(1.75,1.33,abs(a))
       const p=scalp(a+Math.sign(a)*.039*side*(1-clipper)*ease(9,0,j),mix(y0,10.6,sin(j/rows*PI*.5)))
       p.addScaledVector(normal(p),.018+.06*ease(0,5,j)+.105*clipper*ease(6,0,j))
@@ -98,9 +98,9 @@ function sweep(g,n) {
     const wave=.096*sin(7*t+phase)+.17*sin(9*t+.44*lock)*front
     const depth=rise*(volume*(1-.48*t)+wave)
     if(g.temple>.25) {
-      const elevated=ease(-.55,2,root.y)
-      const arc=Math.atan2(p.x,p.z)+side*(u/9.3)*(.075+.91*elevated)
-      const y=root.y+u*(elevated*.88-.36)
+      const elevated=ease(-.52,2.34,root.y)
+      const arc=Math.atan2(p.x,p.z)+side*(u/9.3)*(.075+.87*elevated)
+      const y=root.y+u*(elevated*.97-.35+.19*lock)
       const lateral=scalp(arc,y).sub(center).divide(R)
       q.lerp(lateral,ease(.25,.91,g.temple)).normalize()
     }
@@ -155,7 +155,7 @@ function napeLayer(g,n) {
   const x=root.x, y=root.y
   const angle=Math.atan2(x,-root.z-7)
   const bend=sin(x*1.41+root.z*.55)
-  const extent=3.81+1.52*ease(1,-4,y)+.84*lock+.64*cos(phase)
+  const extent=3.28+1.28*ease(1,-4,y)+.91*lock+.84*cos(phase)
   const end=max(-10.93+4.49*abs(angle)+.45*bend,y-extent)
   const points=[]
   for(let i=0;i<=n;i++){
@@ -163,7 +163,7 @@ function napeLayer(g,n) {
     const gather=ease(-4.5,-9.42,h)
     const a=angle*(1-.24*t)+(.132*bend+.069*lift)*sin(PI*t)+.075*gather*sin(x*.7+phase*.14)+.11*sin(4.48*t)*t
     const r=max(.0,1-(h/10.6)**2)
-    const radial=max(sqrt(r)*9.5,6.48+1.47*gather)+(.39+.16*lift+.11*sin(phase+6*t))*sin(t*2.13)
+    const radial=max(sqrt(r)*9.5,6.31+1.16*gather)+(.39+.16*lift+.11*sin(phase+6*t))*sin(t*2.13)
     const w=max(7.65*sqrt(r),5.71)+.25*sin(3*t)
     points.push(i===0?root.clone():new V(w*sin(a),h+.15*sin(7*t)*t,-7-radial*cos(a)))
   }
@@ -201,8 +201,8 @@ function release(g,n,sign) {
   const arch=near?10.3:9.87
   const first=max(root.y+.51,arch-.073*x*x+.48*lift+.41*wave)
   const outer=(near?7.46:6.72)+.43*v+.28*lock
-  const sweepBack=mix(-15.28,near?-3.86:-9.05,front)+1.34*curl+.83*lift
-  const drop=mix(-3.03,near?-2.49:-2.96,front)+1.57*wave+.66*lock
+  const sweepBack=mix(-14.88,near?-5.56:-9.6,front)+1.04*curl+.74*lift
+  const drop=mix(-2.67,near?-1.42:-2.18,front)+1.43*wave+.81*lock
   const points=[root,
     new V(sign*(x-.37+.51*lock),mix(root.y,first,.58),z-1.49+.53*wave),
     new V(sign*max(x+.31,3.37+.42*x),first+.21*lift,mix(z-2.78,sweepBack,.21)+.74*curl),
@@ -217,6 +217,43 @@ function release(g,n,sign) {
     p.x+=w*(.33*sin(angle)+.28*lock)
     p.z+=w*(.47*cos(angle)+.14*lift)
     p.y+=w*.31*sin(angle+1.32)
+    // Comb tips inward at the back of the ear. Free extrapolation of the
+    // final spline tangent would send a few clusters out behind the head.
+    const tail=ease(.62,1,i/n),rear=ease(-10,-17,p.z)
+    const arcLimit=9.61-.68*rear-1.51*rear*rear
+    const excess=max(0,abs(p.x)-arcLimit)
+    p.x-=sign*excess*tail
+    p.z+=max(0,-p.z-15.42)*tail*.87
+    p.y-=tail*(.87+.95*wave+.72*curl+.45*lock)
+    if(near){
+      const tuck=ease(0,3.6,x)*ease(2,5,p.y)*ease(9.4,6,p.y)
+      p.z-=1.37*tuck
+      p.x+=.44*tuck
+    }
+    // Front sections loop above the helix before dropping behind it.
+    // Only scattered fine wisps reach across its leading edge.
+    const u=i/n
+    const lockWidth=sat(1.05+.42*lock+.2*cos(phase))
+    const passage=ease(.34,.81,u)*lockWidth
+    const arcZ=mix(near?-7.35:-9.78,near?-14.18:-14.43,ease(.5,.94,u))
+    const behind=near?.82:.84
+    p.z=mix(p.z,arcZ+.67*wave+.48*lock,passage*behind)
+    const tipY=near?.84+1.23*curl:-1.01+1.47*wave
+    p.y=mix(p.y,mix(4.42+.51*wave,tipY,ease(.53,.97,u)),passage*.66)
+    if(near && x>2.91){
+      const hook=ease(2.91,4.8,x)*ease(.13,.32,u)
+      p.y+=hook*(1.26+.64*curl+.83*sin(u*8))
+      p.z-=hook*.72
+    }
+    const frontDrop=near?.83:.97
+    p.x+=sign*passage*frontDrop*(.23+.39*wave+.34*lift)
+    p.x-=sign*ease(-12.63,-16.35,p.z)*ease(.68,1,u)*.93
+    if(near){
+      const loose=ease(1.6,-1.26,x+.33*lock)*ease(.41,.95,u)
+      p.y-=loose*2.04
+      p.z+=loose*1.39
+      p.x-=loose*.82
+    }
   }
   return arc
 }
@@ -258,10 +295,12 @@ export function grow(count,segments) {
     const a=((k*.618033988749895)%1*2-1)*PI
     const concentrated=k%5===0, edge=k%7===2, extra=k%8===4
     const clip=extra&&k%16===4
-    const phi=extra?Math.sign(a)*(clip?1.483+.181*rand():1.231+.434*rand()):concentrated?a*.325:a
+    const border=k%12===7||(extra&&!clip)
+    const az=extra?Math.sign(a)*(clip?1.484+.137*rand():1.228+.473*rand()):concentrated?a*.325:a
+    const phi=border?Math.sign(a)*(.932+.57*((k*.35355339)%1)):az
     const y0=boundary(phi)
     const seedY=mix(y0,10.6,extra?rand()*.39:edge?rand()*.078:((k*.41421356237+.31)%1))+(rand()-.5)*.41
-    const y=clip?1.23+.77*cos(k*.37):abs(phi)>1.34&&abs(phi)<1.88?max(.44,seedY):seedY
+    const y=border?max(.76,y0+.24+.28*sin(k*1.182)):clip?1.48+1.13*cos(k*.37):abs(phi)>1.34&&abs(phi)<1.88?max(.44,seedY):seedY
     const root=scalp(phi,min(10.58,y+.52*ease(1.34,1.48,abs(phi))*ease(1.88,1.65,abs(phi))*ease(1.8,-.5,y)))
     const top=ease(3.2,6.3,y)*ease(-11.15,-6.4,root.z)
     const temple=ease(.75,1.29,abs(phi))*ease(2.42,1.89,abs(phi))*ease(7,2,y)
@@ -273,20 +312,30 @@ export function grow(count,segments) {
     const rear=ease(-10.16,-13.06,root.z),low=ease(1.97,-1.53,y)
     const gold=Math.cos(phase)>.61&&root.z< -2&&root.z> -7.57&&y>7.37
     const band=!gold?0:root.x>2.15&&root.x<4.3?1:root.x>0&&root.x<1.94?2:root.x<-.2&&root.x>-3.1?3:0
-    const silver=(.046+.139*temple+.063*front+.08*ease(7,4,y)*front+.037*lock)*(1-.47*rear)
+    const silver=(.04+.091*temple+.063*front+.08*ease(7,4,y)*front+.037*lock)*(1-.47*rear)
     if(rear>0) length=mix(length,mix(y+8.2,5.97,low),rear)
     if(band)length=max(length,19.87)
-    if(clip)length=y+1.85
-    const group={root,top,phase,lift,length,lock,silver,front,temple,band,rear,
-      width:width*(edge?.39:concentrated?.53:.67)*(.77+rand()*.42)*(1-temple*.39)*(band?.41:clip?.59:1),
+    if(clip)length=y+1.92
+    if(border)length=3.13+.69*lift+.75*lock
+    const group={root,top,phase,lift,length,lock,silver,front,temple,band,rear,clip,
+      width:width*(edge?.39:concentrated?.53:.67)*(.77+rand()*.42)*(1-temple*.39)*(band?.41:clip?.31:border?.52:1),
       brightness:.82+rand()*.34+.17*lock,part:.92+.74*sin(root.z*.39)+.34*sin(phase)}
     guides.push(group)
     const base=sweep(group,segments)
     if(clip){
       for(let i=1;i<=segments;i++){
-        const t=i/segments,h=mix(root.y,-1.47+.28*lock,t)
-        const q=scalp(phi+Math.sign(phi)*(.057*sin(PI*t)+.017*t*lock),h)
-        base[i]=q.addScaledVector(normal(q),.16*sin(PI*t)+.01)
+        const t=i/segments,ratio=ease(1.485,1.625,abs(phi))
+        const h=mix(root.y,-1.78+.94*ratio+.29*sin(phase)+.19*lift,t)
+        const a=mix(abs(phi),1.556+.056*(ratio-.5)+.028*lift,t)
+        const q=scalp(Math.sign(phi)*(a+.045*sin(PI*t)+.013*t*lock+.019*sin(phase+t*3.8)*t),h)
+        base[i]=q.addScaledVector(normal(q),.12*sin(PI*t)+.01)
+      }
+    }
+    if(border){
+      for(let i=1;i<=segments;i++){
+        const t=i/segments,h=root.y+t*(.49+.47*lift+.48*lock)+.22*sin(PI*t)
+        const q=scalp(phi+Math.sign(phi)*(t*length*.153),h)
+        base[i]=q.addScaledVector(normal(q),.17*sin(PI*t)+.06*t)
       }
     }
     if(rear>0){
@@ -294,7 +343,7 @@ export function grow(count,segments) {
       for(let i=0;i<=segments;i++)base[i].lerp(heavy[i].lerp(cropped[i],low),rear)
     }
     let relaxed=base
-    if(top>.02){
+    if(top>.02&&!border){
       const sign=root.x>group.part-.41?1:-1
       relaxed=release(group,segments,sign)
       const fwd=ease(-7,-1,root.z)
@@ -307,13 +356,14 @@ export function grow(count,segments) {
       relaxed=light
       if(band!==3) for(let i=0;i<=segments;i++)base[i].lerp(light[i],.83)
     }
-    const poses=top>.01?[base,cross(group,segments,-1),drape(group,segments,-1),cross(group,segments,1),drape(group,segments,1)]:[base,base,base,base,base]
+    const poses=top>.01&&!border?[base,cross(group,segments,-1),drape(group,segments,-1),cross(group,segments,1),drape(group,segments,1)]:[base,base,base,base,base]
     poses.push(relaxed)
     for(let j=0;j<poses.length;j++) for(let i=0;i<=segments;i++){
       const p=poses[j][i]
       if(j&&j<5) p.lerp(base[i],1-top*ease(-8.4,-3,root.z))
       if(j===5&&i&&top>.15){
-        p.y+=1.32*ease(4,10.7,p.y)*ease(-1,-6,p.z)*ease(0,.32,i/segments)
+        p.y+=1.12*ease(4,10.7,p.y)*ease(-1,-6,p.z)*ease(0,.32,i/segments)
+        p.z-=1.72*ease(-10.4,-17.1,p.z)*ease(.14,.84,i/segments)
       }
       p.toArray(shapes[j],(k*(segments+1)+i)*3)
     }

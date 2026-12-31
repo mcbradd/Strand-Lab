@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {diffusionTexture,applySkinDiffusion} from './skin.js?v=a54ade7ad204'
-import { createEyes } from './faceEyes.js?v=a54ade7ad204'
-import { createEars } from './faceEars.js?v=a54ade7ad204'
+import {diffusionTexture,applySkinDiffusion} from './skin.js?v=13cff10b0d05'
+import { createEyes } from './faceEyes.js?v=13cff10b0d05'
+import { createEars } from './faceEars.js?v=13cff10b0d05'
 
 const oval = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 const upper = [78,191,80,81,82,13,312,311,310,415,308]
@@ -190,7 +190,7 @@ function complexion(map,detail,tier) {
       // Folded cheek patch in the atlas margin, three strips with texture gutters.
       // The transition to the rear of the skull remains inferred.
       vec2 cheekPlane=vec2(-headSpace.z+.13*abs(headSpace.x)-2.52,1.09-headSpace.y);
-      vec2 scaled=cheekPlane/vec2(6.55,7.47);
+      vec2 scaled=cheekPlane/vec2(5.12,6.24);
       vec2 folded=(1.-abs(mod(scaled,2.)-1.))*vec2(383.,447.);
       float col=floor(folded.x/128.);
       vec2 chart=vec2(8.5+folded.x-128.*col,32.5+folded.y+512.*col);
@@ -200,7 +200,7 @@ function complexion(map,detail,tier) {
       float sideConfidence=1.-smoothstep(9.6,13.,-headSpace.z);
       vec2 poreUv=fract(cheekPlane*vec2(.113,.101));
       float pores=texture2D(roughnessMap,poreUv*vec2(.079,.82)+.018).r;
-      flank*=1.+(pores-.5)*.64;
+      flank=mix(vec3(.455,.244,.186),flank,.78)*(1.+(pores-.5)*.64);
       vec3 sidePigment=mix(vec3(.452,.215,.151),flank,sideConfidence);
       diffuseColor.rgb=mix(sidePigment,diffuseColor.rgb,frontSkin);
       float neckAO=(1.-smoothstep(-10.,-6.,headSpace.y))*(1.-smoothstep(-6.6,-.6,headSpace.z));
@@ -221,8 +221,8 @@ function complexion(map,detail,tier) {
 export async function createFace({head,tier}) {
   const loader=new THREE.TextureLoader()
   const [data,map,detail]=await Promise.all([
-    fetch('./assets/face-motion.bin?v=a54ade7ad204').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
-    loader.loadAsync('./assets/face-pigment.webp?v=a54ade7ad204'),loader.loadAsync('./assets/face-detail.webp?v=a54ade7ad204')
+    fetch('./assets/face-motion.bin?v=13cff10b0d05').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
+    loader.loadAsync('./assets/face-pigment.webp?v=13cff10b0d05'),loader.loadAsync('./assets/face-detail.webp?v=13cff10b0d05')
   ])
   const {rest,motion,gain,rotation,frames}=data
   const base=skull(data)

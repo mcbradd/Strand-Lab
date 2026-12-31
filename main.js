@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {setup} from './interface.js?v=a54ade7ad204'
+import {setup} from './interface.js?v=13cff10b0d05'
 
 const $=id=>document.getElementById(id), canvas=$('stage'),clamp=THREE.MathUtils.clamp
 const V=THREE.Vector3, up=new V(0,1,0)
@@ -66,7 +66,7 @@ async function launch(){
  const parts={}
  let count=0
  await Promise.all(names.map(async n=>{
-   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=a54ade7ad204')
+   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=13cff10b0d05')
    parts[id]=await mod['create'+n](tier==='eco'&&n!=='Hair'?{...params,tier:'low'}:params)
    $('loading').textContent='Building the portrait · '+ ++count+' / 5'
  }))

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=a54ade7ad204'
-import {fibers} from './hairFiber.js?v=a54ade7ad204'
-import {lag} from './hairMotion.js?v=a54ade7ad204'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=13cff10b0d05'
+import {fibers} from './hairFiber.js?v=13cff10b0d05'
+import {lag} from './hairMotion.js?v=13cff10b0d05'
 
 const profiles={
   high:[1230,24,28,.027],
@@ -137,6 +137,10 @@ export async function createHair({head,renderer,tier='high'}) {
     const rake=f<972?f-941:f-975
     const pick=ruffle?ease(5,17,rake)*ease(31,20,rake):0
     const tear=ruffle?ease(16,23,rake)*ease(31,23,rake):0
+    // The second lift turns through the crown and releases toward screen
+    // right, with a short, delayed fall over the forehead.
+    const flick=ease(984,994,f)*ease(1016,1005,f)
+    const arc=ease(985,998,f),fall=ease(997,1006,f)
     const strength=s.strength??.65
     let active=false
     for(let j=0;j<size;j++){
@@ -146,6 +150,7 @@ export async function createHair({head,renderer,tier='high'}) {
       const scale=.35+.65*top
       const length=g.length,phaseSine=sin(phase)
       const grip=pick*top*ease(-5.36,-1,root.z)*ease(4.58,1.42,abs(root.x+1.22+phaseSine*.43))
+      const eject=flick*top*ease(-6.6,-1.68,root.z)*ease(5.94,2.31,abs(root.x-.28+.57*phaseSine))
       for(let i=0;i<=n;i++){
         const t=i/n,m=motion[i],cur=(start+i)*3,id=cur*4
         const part=right*m.part
@@ -178,6 +183,15 @@ export async function createHair({head,renderer,tier='high'}) {
           x=mix(x,-.5+.21*root.x+.76*spacing+tip*(-6.32-3.61*flare+2.12*k1)-1.82*flare,grip*reach)
           y=mix(y,peak+.75*lift+tip*(.96+1.58*k2-3.07*flare)+1.23*flare*spacing+1.49*sin(tip*3.14159),grip*reach)
           z=mix(z,-.86+root.z*.34+k1+tip*(1.4+1.43*k1)+1.1*flare,grip*reach)
+        }
+        if(eject>0){
+          const tail=ease(.19,1,t),splay=g.lock+.69*k1
+          const drift=eject*ease(0,.49,t)
+          const fling=mix(-5.94,14.01,arc)-7.26*fall
+          const bx=.78+.42*root.x+fling*tail+splay*(.81+1.82*tail)
+          const by=12.61+2.66*k2*tail+(5.79-7.91*fall-4.04*arc)*tail-.59*fall+1.35*lift
+          const bz=-2.96+.47*root.z+3.07*tail+5.52*fall+1.58*g.lock+.69*k1
+          x=mix(x,bx,drift);y=mix(y,by,drift);z=mix(z,bz,drift)
         }
         let ax=0,ay=0,az=0
         if(wind>0){
