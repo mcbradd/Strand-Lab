@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import {diffusionTexture,applySkinDiffusion} from './skin.js?v=ec5c9a6dbe3c'
-import { createEyes } from './faceEyes.js?v=ec5c9a6dbe3c'
-import { createEars } from './faceEars.js?v=ec5c9a6dbe3c'
+import {diffusionTexture,applySkinDiffusion} from './skin.js?v=0f4484c1357e'
+import { createEyes } from './faceEyes.js?v=0f4484c1357e'
+import { createEars } from './faceEars.js?v=0f4484c1357e'
 
 const oval = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 const upper = [78,191,80,81,82,13,312,311,310,415,308]
@@ -221,8 +221,8 @@ function complexion(map,detail,tier) {
 export async function createFace({head,tier}) {
   const loader=new THREE.TextureLoader()
   const [data,map,detail]=await Promise.all([
-    fetch('./assets/face-motion.bin?v=ec5c9a6dbe3c').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
-    loader.loadAsync('./assets/face-pigment.webp?v=ec5c9a6dbe3c'),loader.loadAsync('./assets/face-detail.webp?v=ec5c9a6dbe3c')
+    fetch('./assets/face-motion.bin?v=0f4484c1357e').then(r=>{if(!r.ok)throw Error('Face cache unavailable');return r.arrayBuffer()}).then(decode),
+    loader.loadAsync('./assets/face-pigment.webp?v=0f4484c1357e'),loader.loadAsync('./assets/face-detail.webp?v=0f4484c1357e')
   ])
   const {rest,motion,gain,rotation,frames}=data
   const base=skull(data)

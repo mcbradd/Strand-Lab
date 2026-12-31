@@ -1,12 +1,13 @@
-import {icon} from './interface.js?v=ec5c9a6dbe3c'
+import {icon} from './interface.js?v=0f4484c1357e'
 
 // Load the small mix once. A local blob makes random access work on static
 // hosts without byte ranges and keeps later loops off the network.
+const mixURL='./assets/film.mp3?v=0f4484c1357e'
 function loadMix(){
- return fetch('./assets/film.mp3?v=ec5c9a6dbe3c').then(r=>{
+ return fetch(mixURL).then(r=>{
    if(!r.ok)throw Error('Soundtrack unavailable')
-   return r.blob()
- }).then(b=>URL.createObjectURL(b)).catch(()=>null)
+   return r.blob().then(b=>URL.createObjectURL(b))
+ }).catch(()=>mixURL)
 }
 const firstMix=loadMix()
 
@@ -17,8 +18,9 @@ export function soundtrack(state,duration){
  const key='strand-lab-muted'
  let muted=false,blocked=false,failed=false,pending=false,serial=0
  function attach(src){
-   if(!src){failed=true;paint();return}
+   failed=false
    audio.src=src
+   paint()
    start()
  }
  firstMix.then(attach)
@@ -60,7 +62,7 @@ export function soundtrack(state,duration){
  button.addEventListener('click',()=>{
    muted=!(muted||blocked||failed)
    try{localStorage.setItem(key,muted?'1':'0')}catch{}
-   if(failed)loadMix().then(attach)
+   if(failed){audio.src=mixURL;audio.load()}
    blocked=failed=false
    if(muted)halt()
    else{
@@ -80,7 +82,14 @@ export function soundtrack(state,duration){
  document.addEventListener('click',gesture)
  document.addEventListener('keydown',gesture)
  document.addEventListener('visibilitychange',()=>document.hidden?halt():start())
- audio.addEventListener('error',()=>{failed=true;halt();paint()})
+ audio.addEventListener('error',()=>{
+   halt()
+   // Some versions of WebKit decode MPEG audio only from a direct URL.
+   if(audio.src.startsWith('blob:')){
+     URL.revokeObjectURL(audio.src)
+     attach(mixURL)
+   }else{failed=true;paint()}
+ })
  audio.addEventListener('loadedmetadata',align)
  paint()
  return function tick(){
