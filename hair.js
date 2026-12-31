@@ -1,0 +1,270 @@
+import * as THREE from 'three'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=7de981635814'
+import {fibers} from './hairFiber.js?v=7de981635814'
+import {lag} from './hairMotion.js?v=7de981635814'
+
+const profiles={
+  high:[1230,24,28,.027],
+  medium:[836,19,19,.038],
+  low:[539,15,13,.061]
+}
+const {sin,cos,sqrt,min,max,abs}=Math
+const V=THREE.Vector3
+// Absolute frame, left sweep, right sweep, split, lift, roughness.
+// Strokes travel along each lock, with the ends following the roots.
+const keys=[
+  [0,.28,.08,.29,0,.03],[203,.28,.08,.29,0,.03],
+  [220,.97,.05,.17,.27,.19],[232,.96,.05,.23,0,.15],
+  [247,.86,.04,.28,.04,.09],[259,.86,.04,.28,0,.09],
+  [280,.69,.13,.42,.01,.05],[299,.73,.12,.43,0,.06],
+  [311,.5,.06,.28,.04,.07],[324,.69,.06,.31,0,.07],
+  [343,.23,.05,.31,.02,.04],[367,.28,.05,.28,0,.04],
+  [386,.14,.09,.31,0,.03],[406,.13,.08,.3,0,.03],
+  [435,.21,.21,.79,.02,.03],[454,.25,.26,.84,0,.02],
+  [468,.32,.25,.81,0,.02],[483,.28,.14,.57,0,.02],
+  [492,.34,.15,.65,0,.02],[503,.91,.19,.86,.13,.14],
+  [509,.92,.2,.9,0,.09],[523,.98,.23,.92,.22,.11],
+  [528,.94,.2,.96,0,.12],[541,1,.23,.92,.19,.15],
+  [551,.97,.19,.85,0,.13],[567,.99,.09,.53,0,.17],
+  [584,1,.08,.31,0,.15],[602,.88,.07,.3,0,.13],
+  [610,.91,.08,.27,0,.12],[622,.56,.08,.24,.1,.09],
+  [631,.69,.07,.21,.03,.11],[645,.35,.07,.27,.03,.09],
+  [653,.47,.07,.24,.03,.11],[669,.28,.05,.19,.03,.08],
+  [680,.35,.07,.23,.02,.08],[696,.26,.06,.14,.03,.07],
+  [712,.38,.08,.31,0,.08],[725,.97,.11,.44,.18,.12],
+  [740,.92,.1,.37,0,.12],[754,.58,.11,.42,.04,.08],
+  [764,.64,.1,.31,0,.08],[784,.31,.1,.41,0,.06],
+  [810,.4,.18,.74,0,.04],[821,.48,.21,.87,0,.06],
+  [833,.98,.22,.94,.16,.11],[843,.92,.2,.75,0,.08],
+  [856,.36,.15,.55,.07,.05],[868,.51,.13,.42,0,.07],
+  [880,.95,.19,.56,.22,.15],[900,.88,.23,.64,.04,.1],
+  [937,.87,.29,.8,.01,.08],[951,.54,.21,.55,.53,.47],
+  [962,.68,.58,.9,1,.85],[973,.98,.65,.92,.25,1],
+  [988,.7,.57,.86,.95,.98],[1001,.94,.69,.92,.31,1],
+  [1018,.84,.98,.99,.65,1],[1033,.95,.93,.98,.21,.98],
+  [1055,.36,.39,.91,.13,.64],[1071,.72,.77,.97,.04,.59],
+  [1091,.88,.67,.95,.09,.6],[1110,.79,.59,.94,.03,.49],
+  [1132,.9,.63,.94,.02,.42],[1169,.89,.62,.93,.01,.43]
+]
+function sample(frame) {
+  let i=1
+  while(i<keys.length-1 && keys[i][0]<frame)i++
+  const a=keys[i-1], b=keys[i], f=ease(a[0],b[0],frame)
+  const j=max(0,min(lag.length/3-2,Math.floor(frame*.5)))
+  const motion=n=>mix(lag[j*3+n],lag[j*3+n+3],sat(frame*.5-j))*.02
+  return {left:mix(a[1],b[1],f),right:mix(a[2],b[2],f),part:mix(a[3],b[3],f),
+    lift:mix(a[4],b[4],f),rough:mix(a[5],b[5],f),x:motion(0),y:motion(1),z:motion(2)}
+}
+function shadows(N) {
+  // Nearest guide envelope in light space, splatted and bilinearly filtered.
+  const map=new Float32Array(N*N),right=new V(), up=new V()
+  return (data,key) => {
+    right.set(key.z,0,-key.x).normalize().multiplyScalar(N/42)
+    up.crossVectors(key,right)
+    map.fill(-40)
+    for(let i=0;i<data.length;i+=12) {
+      const x=data[i], y=data[i+1], z=data[i+2]+7
+      const a=(x*right.x+z*right.z+N*.5)|0, b=(x*up.x+y*up.y+z*up.z+N*.5)|0
+      const h=x*key.x+y*key.y+z*key.z
+      if(a>0&&b>0&&a<N-1&&b<N-1){
+        const j=a+b*N
+        map[j]=max(map[j],h);map[j+1]=max(map[j+1],h)
+        map[j+N]=max(map[j+N],h);map[j+N+1]=max(map[j+N+1],h)
+      }
+    }
+    for(let i=0;i<data.length;i+=12){
+      const x=data[i],y=data[i+1],z=data[i+2]+7
+      const a=x*right.x+z*right.z+N*.5,b=x*up.x+y*up.y+z*up.z+N*.5
+      if(a<1||b<1||a>=N-1||b>=N-1)continue
+      const j=(a|0)+(b|0)*N
+      const d=mix(mix(map[j],map[j+1],a%1),mix(map[j+N],map[j+N+1],a%1),b%1)
+      const depth=max(0,d-(x*key.x+y*key.y+z*key.z)-.22)
+      data[i+3]*=.18+.82/(1+.73*depth)
+    }
+  }
+}
+export async function createHair({head,renderer,tier='high'}) {
+  const [size,n,family,diameter]=profiles[tier]||profiles.high
+  const {guides,shapes,rand}=grow(size,n)
+  const count=(n+1)*size
+  const data=new Float32Array(count*12), drag=new Float32Array(count*3)
+  const gl=renderer.getContext(),msaa=gl.getParameter(gl.SAMPLES)>1
+  const {mesh,uniforms:u,paths,count:total}=fibers(data,guides,n,family,diameter,rand,msaa)
+  const springs=new Float32Array(count*3),velocity=new Float32Array(count*3)
+  const local=new Float32Array(count*3)
+  for(let j=0;j<size;j++)for(let i=0;i<=n;i++){
+    const cur=(j*(n+1)+i)*3,t=i/n,g=guides[j]
+    local[cur]=sin(g.phase+t*6.78)
+    local[cur+1]=cos(g.phase+t*5.22)
+    local[cur+2]=1-.36*ease(.14,.9,t)+.125*sin(8*t+g.phase)*t
+  }
+  const cap=undercoat()
+  head.add(mesh,cap)
+  const shade=shadows(tier==='low'?42:66)
+  let clock=0,lastMode='',lastKey='',touched=false
+  const inv=new THREE.Quaternion(), key=new V(), first=new V(), tangent=new V(), up=new V(0,1,0)
+  function update(s) {
+    const film=s.mode!=='play',contact=film?null:s.contact, wind=s.wind||0,wet=s.wet||0
+    const dt=min(.05,s.dt||0)
+    const guideMode=s.view==='guides'
+    cap.visible=!guideMode && s.view!=='wire'
+    mesh.geometry.instanceCount=guideMode?size:total
+    u.guides.value=+guideMode
+    u.clay.value=+(s.view==='clay')
+    u.heightPx.value=renderer.domElement.height
+    u.wet.value=wet
+    if(s.reset || s.mode!==lastMode) {
+      drag.fill(0);springs.fill(0);velocity.fill(0);clock=0;touched=false;lastKey=''
+    }
+    lastMode=s.mode
+    clock+=dt
+    const k=[s.time,s.lightAngle,wet,wind,film].join('/')
+    if(k===lastKey&&!contact&&!touched&&!wind)return
+    lastKey=k
+    const time=s.time, f=30*time
+    const motion=Array.from({length:n+1},(_,i)=>sample(f-4.25*i/n))
+    const brush=film?s.brush:null
+    const base=shapes[0]
+    u.roughness.value=motion[0].rough
+    u.key.value.set(6,5,5).applyAxisAngle(up,s.lightAngle||0).normalize()
+    key.copy(u.key.value).applyQuaternion(inv.copy(head.quaternion).invert())
+    const breeze=film?time:clock
+    const strength=s.strength??.65
+    let active=false
+    for(let j=0;j<size;j++){
+      const g=guides[j], {phase,lift,top,root}=g
+      const start=j*(n+1)
+      const right=ease(g.part-1.2,g.part+1.2,root.x)
+      const scale=.35+.65*top
+      const length=g.length,phaseSine=sin(phase)
+      for(let i=0;i<=n;i++){
+        const t=i/n,m=motion[i],cur=(start+i)*3,id=cur*4
+        const part=right*m.part
+        const L=sat(m.left*(1-part)+m.rough*.081*phaseSine)
+        const R=sat(m.right*part)
+        const a=min(1,L*2), b=max(0,L*2-1), c=min(1,R*2), d=max(0,R*2-1)
+        const w=(1-a)*(1-c),w1=(a-b)*(1-R*.7),w2=b,w3=(c-d)*(1-L*.7),w4=d
+        const norm=1/(w+w1+w2+w3+w4)
+        const A=shapes[1],B=shapes[2],C=shapes[3],D=shapes[4]
+        let x=(base[cur]*w+A[cur]*w1+B[cur]*w2+C[cur]*w3+D[cur]*w4)*norm
+        let y=(base[cur+1]*w+A[cur+1]*w1+B[cur+1]*w2+C[cur+1]*w3+D[cur+1]*w4)*norm
+        let z=(base[cur+2]*w+A[cur+2]*w1+B[cur+2]*w2+C[cur+2]*w3+D[cur+2]*w4)*norm
+        const free=t*scale*(.42+.58*t),vol=top*t*(2-t)
+        const scrunch=m.rough*vol
+        const k1=local[cur],k2=local[cur+1]
+        x+=m.x*free+scrunch*(k1+lift)+m.lift*vol*(2.1*phaseSine-x*.18)
+        y+=m.y*free+scrunch*(k2+lift*.66)+m.lift*vol*(6.4+1.33*lift)-wet*free*1.9
+        z+=m.z*free+scrunch*(.89*k1+.2)+m.lift*vol*(2.41+1.19*k2)
+        let ax=0,ay=0,az=0
+        if(wind>0){
+          const force=wind*free*(1-.58*wet)
+          const gust=breeze*3.5-t*2.1+root.z*.15
+          ax=force*(4.4+2.2*sin(gust)+.66*sin(phase+breeze*7))
+          ay=force*(2.4+1.75*cos(gust*.86)+sin(phase+t*5+breeze*5))
+          az=force*(1.22*cos(gust)-.97)
+          if(film){x+=ax;y+=ay;z+=az}
+        }
+        if(brush){
+          const p=brush.point,v=brush.delta
+          const dx=x-p.x,dy=y-p.y,dz=z-p.z
+          const atten=sat(1-(dx*dx+dy*dy+dz*dz)/(brush.radius*brush.radius))
+          const weight=atten*atten*ease(0,.21,t)*min(.76,1.15/max(.1,sqrt(v.x*v.x+v.y*v.y+v.z*v.z)))
+          x+=v.x*weight;y+=v.y*weight;z+=v.z*weight
+        }
+        if(i&&!film && (contact || touched || wind)) {
+          const relax=1-dt*(.028+.015*wet)
+          let X=drag[cur]*relax,Y=drag[cur+1]*relax,Z=drag[cur+2]*relax
+          // Keep the combed rest shape, and solve elastic displacement about
+          // that shape separately. Damped stretch and adjacent-node bending
+          // act on the transient channel, substepped to keep gusts stable.
+          let dx0=springs[cur],dy0=springs[cur+1],dz0=springs[cur+2]
+          let vx=velocity[cur],vy=velocity[cur+1],vz=velocity[cur+2]
+          const sub=Math.max(1,Math.ceil(dt*90)),step=dt/sub
+          const rigidity=(127+56*(1-top)+29*(1-t))*(1-.28*wet)
+          const damp=1/(1+step*(6.7+4*wet+1.75*(1-t)))
+          const next=i===n?cur:cur+3
+          const adjX=springs[cur-3]+springs[next],adjY=springs[cur-2]+springs[next+1],adjZ=springs[cur-1]+springs[next+2]
+          for(let s=0;s<sub;s++){
+            vx=(vx+step*(rigidity*(ax-dx0)+109*(adjX-2*dx0)))*damp
+            vy=(vy+step*(rigidity*(ay-dy0)+109*(adjY-2*dy0)))*damp
+            vz=(vz+step*(rigidity*(az-dz0)+109*(adjZ-2*dz0)))*damp
+            dx0+=vx*step;dy0+=vy*step;dz0+=vz*step
+          }
+          if(contact){
+            const p=contact.point,v=contact.delta
+            const dx=x+X+dx0-p.x,dy=y+Y+dy0-p.y,dz=z+Z+dz0-p.z
+            const factor=sat(1-(dx*dx+dy*dy+dz*dz)/((4+strength*3)**2))
+            const k=factor*factor*(.18+1.7*strength)*ease(0,.21,t)*scale
+            if(s.tool==='comb'){
+              X+=k*v.x;Y+=k*v.y;Z+=k*v.z
+            } else if(s.tool==='lift'){
+              dx0+=k*v.x;dy0+=k*(v.y+dt*16);dz0+=k*v.z
+              const grip=1-sat(.8*k)
+              vx*=grip;vy*=grip;vz*=grip
+            } else if(s.tool==='wind'){
+              vx+=k*(v.x*9+dt*415);vy+=k*(v.y*9+dt*184);vz+=k*(v.z*9-dt*85)
+            }
+          }
+          const limiter=min(1,(length*.43*ease(0,.42,t))/sqrt(.000001+X*X+Y*Y+Z*Z))
+          x+=(drag[cur]=X*limiter);y+=(drag[cur+1]=Y*limiter);z+=(drag[cur+2]=Z*limiter)
+          const range=min(1,(length*.52*ease(0,.48,t))/sqrt(.000001+dx0*dx0+dy0*dy0+dz0*dz0))
+          x+=(springs[cur]=dx0*range);y+=(springs[cur+1]=dy0*range);z+=(springs[cur+2]=dz0*range)
+          velocity[cur]=vx*range;velocity[cur+1]=vy*range;velocity[cur+2]=vz*range
+          if(abs(X)+abs(Y)+abs(Z)+abs(dx0)+abs(dy0)+abs(dz0)+.05*(abs(vx)+abs(vy)+abs(vz))>.007)active=true
+        }
+        if(i){
+          // Limit extension with a pinned root, then project out of scalp.
+          const dx=x-data[id-12],dy=y-data[id-11],dz=z-data[id-10]
+          const hard=(length/n)*(top*.37+1.12)
+          const excess=1-hard/sqrt(dx*dx+dy*dy+dz*dz+.000001)
+          if(excess>0){x-=dx*excess;y-=dy*excess;z-=dz*excess}
+          const radius=sqrt(x*x/58.5225+y*y/112.36+(z+7)*(z+7)/90.25)
+          const margin=1+min(.043,.012*i)*(.53+.47*top)
+          if(radius<margin){
+            const q=margin/max(radius,.001)
+            x*=q;y*=q;z=(z+7)*q-7
+          }
+        }
+        data[id]=x;data[id+1]=y;data[id+2]=z
+        if(i&&brush?.resolve)brush.resolve(data,id)
+        data[id+3]=.62+.38*ease(0,.26,t)
+      }
+      for(let i=0;i<=n;i++){
+        const id=(start+i)*12,prev=i?id-12:id,next=i===n?id:id+12
+        tangent.set(data[next]-data[prev],data[next+1]-data[prev+1],data[next+2]-data[prev+2]).normalize()
+        tangent.toArray(data,id+4)
+        if(i===0){
+          first.set((root.z+7)/9.5,0,-root.x/7.65)
+          if(first.lengthSq()<.00001)first.set(1,.2,.3).cross(tangent)
+        }
+        first.addScaledVector(tangent,-first.dot(tangent)).normalize()
+        first.toArray(data,id+8)
+        const t=i/n
+        data[id+7]=local[(start+i)*3+2]
+        data[id+11]=length*.135
+      }
+    }
+    touched=active
+    shade(data,key)
+    paths.needsUpdate=true
+  }
+  function hitTest(ray) {
+    const p=ray.origin,v=ray.direction
+    let closest=Infinity,best=-1
+    // An opaque head blocks hits on the far side, including at the nape.
+    const x=p.x/7.65,y=p.y/10.6,z=(p.z+7)/9.5
+    const u=v.x/7.65,vv=v.y/10.6,w=v.z/9.5
+    const a=u*u+vv*vv+w*w,b=u*x+vv*y+w*z
+    const disc=b*b-a*(x*x+y*y+z*z-1)
+    if(disc>=0&&b<0)closest=(-b-sqrt(disc))/a+.58
+    for(let i=0;i<data.length;i+=12) {
+      const x=data[i]-p.x,y=data[i+1]-p.y,z=data[i+2]-p.z
+      const t=x*v.x+y*v.y+z*v.z
+      if(t<0||t>closest)continue
+      const r2=x*x+y*y+z*z-t*t
+      if(r2<1.14){closest=t;best=i}
+    }
+    return best<0?null:new V().fromArray(data,best)
+  }
+  return {update,hitTest,mesh,guideCount:size,strandCount:total,segments:n}
+}

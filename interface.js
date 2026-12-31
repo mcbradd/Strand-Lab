@@ -1,0 +1,107 @@
+const glyphs={
+ film:'M3 4H21V20H3ZM7 4V20M17 4V20M3 9H7M17 9H21M3 15H7M17 15H21M7 12H17',
+ brush:'M4 20C6 17 4 14 9 14L11 16C11 21 7 21 4 20ZM9 14L18 3Q22 1 21 6L11 16',
+ layers:'M2 8L12 3L22 8L12 13ZM2 12L12 17L22 12M2 16L12 21L22 16',
+ full:'M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15',
+ close:'M5 5L19 19M19 5L5 19',plus:'M5 12H19M12 5V19',minus:'M5 12H19',
+ center:'M9 4H5Q4 4 4 5V9M15 4H19Q20 4 20 5V9M20 15V19Q20 20 19 20H15M9 20H5Q4 20 4 19V15M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+ orbit:'M8 7C-3 9 -1 18 12 18C26 18 25 9 16 7M9 15L12 18L9 21M15 9A3 3 0 1 1 9 9A3 3 0 1 1 15 9',
+ comb:'M2 12L11 3L21 13L19 15L10 6M3 11L10 18M5 9L12 16M7 7L14 14M9 5L16 12M2 12L9 19',
+ lift:'M3 18Q10 18 12 4M8 8L12 4L15 9M9 20Q15 18 17 11M15 21Q20 19 21 14',
+ wind:'M2 8H12C18 8 16 1 12 3L11 4M2 12H19C23 12 23 6 19 7M5 16H14C18 16 18 22 13 21L12 20',
+ light:'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 1V3M12 21V23M1 12H3M21 12H23M4 4L5.5 5.5M18.5 18.5L20 20M4 20L5.5 18.5M18.5 5.5L20 4',
+ reset:'M3 10A9 9 0 1 1 4 17M3 4V10H9',
+ pause:'M6 4H9V20H6ZM15 4H18V20H15Z',start:'M6 4L20 12L6 20Z',arrow:'M4 12H20M13 5L20 12L13 19'
+}
+export function icon(shape){
+ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+glyphs[shape]+'"/></svg>'
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
+const $=id=>document.getElementById(id)
+const chapters=[[0,'Slicked back'],[6.9,'First sweep'],[16.4,'The side part'],[23.4,'Brush back'],[31.3,'Tousle'],[35.3,'Release']]
+export function setup(api){
+ const {parts,tier,state:s}=api
+ const click=(id,fn)=>$(id).addEventListener('click',fn)
+ const select=(attr,val)=>document.querySelectorAll('[data-'+attr+']').forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===val))
+ let prev=-1, label='', wasPlaying=true, beforeDrawer=false, rateIndex=0
+ const rates=[1,.5,.25,1.5]
+ const hair=parts.hair
+ const notes=[
+  ['The groom',hair.guideCount.toLocaleString('en-US')+' curves grow from the scalp. The GPU spreads '+hair.strandCount.toLocaleString('en-US')+' tapered fibers around them. Brush strokes change the shape of the guides, and the tips follow the roots with a delay. Select Guides to see the paths.'],
+  ['Light on hair','Move the key light. Each highlight follows the direction of the fiber. The shader estimates a pale surface reflection, a tinted internal reflection and light coming through from behind. Silver strands absorb less light.'],
+  ['Skin and expression','MediaPipe follows 478 landmarks in the source. Three photographic views supply skin color. Fine relief breaks up the highlights. A warm diffuse term approximates light scattered under the skin. Try Clay to separate shape from color.'],
+  ['Eyes','The eyelid edges move with the captured expression. A curved surface bends the apparent position of the iris and adds wet reflections. Zoom in and move the light to see the catchlights travel.'],
+  ['Motion and reconstruction','This in-progress 38.97-second study uses a 30 fps iPhone performance. Pose and expression are tracked, with 53 unreliable frames interpolated. The brush, hands and changing hairstyle follow authored paths. The ears, rear head, hidden surfaces and depth are inferred. The original camera movement is removed to keep the eyes centered.'],
+  ['Studio and controls','The Artist Workshop panorama by Oliksiy Yakovlyev at Poly Haven supplies the room and indirect light. It rotates with the view and has no positional parallax. Use Space to pause, arrow keys to step frames, H for the front view and Esc to close this panel.']
+ ]
+ for(const [heading,copy] of notes){
+   const el=document.createElement('details'),h=document.createElement('summary'),p=document.createElement('p')
+   h.textContent=heading;p.textContent=copy;el.append(h,p);$('notes').append(el)
+ }
+ $('notes').firstChild.open=true
+ $('status').textContent='WebGL 2 · '+tier[0].toUpperCase()+tier.slice(1)+' detail'
+ const help={beauty:'Drag the portrait to orbit. Move the key to compare the skin, eyes and hair under the same light.',guides:'Each visible curve controls a bundle of fibers. Try a stroke in the Playground, then return to Final.',wire:'The moving triangles reveal where the face bends as the expression changes.',clay:'A matte surface emphasizes the shape of the forehead, cheeks and jaw.'}
+ function view(v){s.view=v;select('view',v);$('viewHelp').textContent=help[v]}
+ document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>view(el.dataset.view))
+ view('beauty')
+ function open(yes){
+   $('drawer').hidden=!yes;document.body.classList.toggle('open',yes);$('breakdown').setAttribute('aria-expanded',yes)
+   if(yes){beforeDrawer=s.playing;api.pause();$('close').focus()}else{$('breakdown').focus();if(beforeDrawer&&s.mode==='film') s.playing=true}
+   api.resize()
+ }
+ click('breakdown',()=>open($('drawer').hidden));click('close',()=>open(false))
+ function range(id){
+   const r=$(id);r.style.setProperty('--pc',(r.value-r.min)/(r.max-r.min)*100+'%')
+ }
+ function light(a){
+   s.lightAngle=a;const d=Math.round(180*Math.atan2(Math.sin(a),Math.cos(a))/Math.PI)
+   $('lightAngle').value=d;$('degrees').textContent=d+'°';range('lightAngle')
+ }
+ $('lightAngle').oninput=e=>light(e.target.value*Math.PI/180)
+ function param(id){s[id]=Number($(id).value)/100;range(id)}
+ for(const id of ['wind','wet','strength']){$(id).oninput=()=>param(id);param(id)}
+ light(0)
+ const tips={comb:'Drag through a lock to comb it. Drag outside the hair to orbit.',lift:'Pull a lock upward and let go.',wind:'Hold on the hair for a gust. Drag to steer it.',light:'Drag sideways to move the key light.',orbit:'Drag to orbit. Pinch or scroll to zoom.'}
+ function tool(t){
+   s.tool=t;select('tool',t);$('tip').textContent=tips[t]
+   $('stage').style.cursor=s.mode==='film'||t==='orbit'?'grab':t==='light'?'ew-resize':'crosshair'
+ }
+ document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>tool(b.dataset.tool))
+ function reset(){s.reset=true;light(0);for(const id of ['wind','wet','strength']){$(id).value=id==='strength'?72:0;param(id)}}
+ function mode(next){
+   if(next===s.mode)return
+   if(next==='play'){wasPlaying=s.playing;api.pause()}else{reset();s.playing=wasPlaying}
+   s.mode=next;s.reset=true;document.body.dataset.mode=next;tool('comb')
+   for(const id of ['film','play'])$(id).setAttribute('aria-pressed',next===id)
+ }
+ click('play',()=>mode('play'));click('film',()=>mode('film'));click('reset',reset)
+ click('home',()=>api.orbit(0,0,54))
+ click('near',()=>api.zoom(.84));click('far',()=>api.zoom(1.19))
+ click('toggle',()=>{s.playing=!s.playing})
+ click('speed',()=>{rateIndex=(rateIndex+1)%rates.length;s.rate=rates[rateIndex];$('speed').textContent=s.rate+'×'})
+ if(!document.fullscreenEnabled)$('full').hidden=true
+ click('full',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('full').hidden=true}})
+ for(const [t,name] of chapters){
+   const b=document.createElement('button');b.textContent=name;b.onclick=()=>api.seek(t);$('beats').append(b)
+ }
+ const r=$('seek')
+ r.oninput=()=>{api.pause();api.seek(+r.value)}
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&!$('drawer').hidden) open(false)
+   if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,summary,button,a'))return
+   if(e.key==='h'||e.key==='H')api.orbit(0,0,54)
+   if(s.mode!=='film')return
+   if(e.code==='Space'){e.preventDefault();s.playing=!s.playing}
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){api.pause();api.seek(s.time+(e.key==='ArrowLeft'?-1:1)/30)}
+ })
+ function display(){
+   const i=chapters.findLastIndex(([t])=>s.time>=t)
+   if(i!==prev){prev=i;$('number').textContent='0'+(i+1);$('title').textContent=chapters[i][1];Array.from($('beats').children).forEach((b,j)=>b.setAttribute('aria-current',j===i))}
+   const current=s.playing?'Pause':'Play'
+   if(label!==current){label=current;$('toggle').innerHTML=icon(s.playing?'pause':'start');$('toggle').setAttribute('aria-label',current)}
+   if(+r.value!==s.time){r.value=s.time;range('seek')}
+   const t='00:'+String(Math.floor(s.time)).padStart(2,'0')
+   if($('time').textContent!==t)$('time').textContent=t
+ }
+ return {display,light}
+}

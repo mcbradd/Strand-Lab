@@ -2,79 +2,75 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fiber microscope · Strand Lab</title>
-<link rel="icon" href="./mark.svg">
-<style>
-@font-face{font-family:DM;src:url(./vendor/sans.woff2);font-weight:100 1000}
-@font-face{font-family:Instrument;src:url(./vendor/serif.woff2);font-style:italic}
-*{box-sizing:border-box}
-body{margin:0;background:#120f0e;color:#fff5e7;font:16px DM,sans-serif;--accent:#ff845a;--inset:clamp(24px,5vw,90px)}
-canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
-canvas:active{cursor:grabbing}
-main{background:linear-gradient(180deg,#120f0ecc,transparent 17%,transparent 78%,#120f0eee);position:relative;pointer-events:none;min-height:100svh;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(20px,4vh,54px) var(--inset);gap:25px}
-header,footer,.brand,label{display:flex;align-items:center;justify-content:space-between}
-.brand{font-weight:600;font-size:21px;gap:12px;letter-spacing:-.04em}
-img{width:38px}
-a{pointer-events:auto;color:inherit;text-decoration:none;font-size:14px;padding:12px 0}
-a:hover{color:var(--accent)}
-a[hidden]{display:none}
-article{text-shadow:0 2px 12px #120f0e;margin-bottom:auto;padding-top:clamp(16px,4vh,70px);max-width:335px}
-h1{font:italic clamp(60px,6.5vw,112px)/.98 Instrument,serif;letter-spacing:-.025em;margin:0 0 18px}
-p{font-size:15px;line-height:1.55;color:#d9cfc6;max-width:300px;margin:12px 0}
-strong{color:var(--accent);font-weight:500}
-footer{align-items:end;gap:28px}
-aside{font-size:14px;color:#ded3c9;display:flex;align-items:center;gap:10px}
-aside::before{content:'';width:8px;height:8px;background:var(--accent);border-radius:100%;box-shadow:0 0 18px var(--accent)}
-section{width:clamp(270px,24vw,400px);pointer-events:auto}
-label{font-size:14px;flex-wrap:wrap;font-weight:500;gap:1px}
-output{font-variant-numeric:tabular-nums;color:var(--accent)}
-input{width:100%;margin:0 0 7px;cursor:pointer;accent-color:var(--accent);height:30px;appearance:none;background:linear-gradient(90deg,var(--accent) var(--value),#70645e var(--value)) center/100% 2px no-repeat}
-input::-webkit-slider-thumb{appearance:none;background:#fff5e7;border-radius:100%;width:13px;height:13px}
-input::-moz-range-thumb{background:#fff5e7;border:none;border-radius:100%;width:13px;height:13px}
-@media(max-width:760px),(max-height:560px){
- main{gap:12px}
- h1{font-size:clamp(43px,13.5vw,54px);margin-bottom:8px}
- article{padding-top:8px}
- p{font-size:14px;margin:0;max-width:290px}
- footer{flex-direction:column;align-items:start;gap:18px}
- section{width:100%}
- aside{font-size:13px}
- .brand{font-size:18px;gap:8px}
- img{width:32px}
- input{margin-bottom:0}
-}
-@media(max-width:760px) and (orientation:portrait){
- article{max-width:none}
- main{min-height:max(100svh,640px)}
-}
-@media(max-height:560px) and (orientation:landscape){
- main{padding:12px 26px;gap:6px}
- article{padding-top:0}
- h1{font-size:46px}
- footer{flex-direction:row;align-items:end}
- section{width:230px}
-}
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#181613">
+<title>Strand Lab · Interactive portrait</title>
+<link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./style.css?v=7de981635814">
+<script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
 </head>
-<body>
-<canvas aria-label="Magnified lock of hair under directional light"></canvas>
-<main>
-<header><div class="brand"><img src="./mark.svg" alt="">Strand Lab</div><a href="./" hidden>← Back to portrait</a></header>
-<article>
-<h1>Fiber microscope</h1>
-<p><strong>R</strong> is light reflected off the surface. <strong>TRT</strong> travels inside the fiber, reflects once and exits with a tint from the pigment.</p>
-</article>
-<footer>
-<aside>Drag across the hair to move the light</aside>
-<section aria-label="Fiber controls">
-<label>Light angle <output></output><input id="angle" type="range" min="-180" max="180" value="14"></label>
-<label>Roughness <output></output><input id="roughness" type="range" min="0" max="100" value="32"></label>
-<label>Silver density <output></output><input id="silver" type="range" min="0" max="100" value="27"></label>
-</section>
-</footer>
+<body data-version="7de981635814" data-mode="film">
+<main id="viewer">
+  <canvas id="stage" aria-label="Interactive 3D portrait. Drag to orbit, pinch or scroll to zoom. Press space to play or pause." tabindex="0"></canvas>
+  <div id="shade"></div>
+  <header>
+    <h1><img src="mark.svg" alt="">Strand Lab</h1>
+    <nav class="segment" aria-label="Experience">
+      <button id="film" aria-pressed="true"><i data-icon="film"></i>Film</button>
+      <button id="play" aria-pressed="false"><i data-icon="brush"></i>Playground</button>
+    </nav>
+    <div class="right">
+      <button id="breakdown" aria-expanded="false" aria-controls="drawer" title="Breakdown"><i data-icon="layers"></i><span>Breakdown</span></button>
+      <button class="round" id="full" aria-label="Full screen" title="Full screen"><i data-icon="full"></i></button>
+    </div>
+  </header>
+  <div class="camera" aria-label="Camera">
+    <button id="near" title="Zoom in" aria-label="Zoom in"><i data-icon="plus"></i></button>
+    <button id="far" title="Zoom out" aria-label="Zoom out"><i data-icon="minus"></i></button>
+    <button id="home" title="Reset camera (H)" aria-label="Reset camera"><i data-icon="center"></i></button>
+  </div>
+  <div id="cursor" hidden></div>
+  <div id="movie">
+    <div class="caption">
+      <div id="chapter"><span id="number"></span><h2 id="title"></h2></div>
+      <div id="hint"><i data-icon="orbit"></i>Drag to orbit</div>
+    </div>
+    <div class="transport">
+      <button id="toggle" class="round" aria-label="Pause"><i data-icon="pause"></i></button>
+      <output id="time">00:00</output>
+      <div class="rail"><div id="ticks"></div><input aria-label="Seek performance" type="range" id="seek" min="0" max="38.933333" step="any" value="0"></div>
+      <span class="end">00:39</span>
+      <button id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
+    </div>
+    <div id="beats" aria-label="Jump to chapter"></div>
+  </div>
+  <div id="lab">
+    <div id="tip"></div>
+    <div class="tools">
+      <button data-tool="comb" aria-pressed="true"><i data-icon="comb"></i>Comb</button>
+      <button data-tool="lift"><i data-icon="lift"></i>Lift</button>
+      <button data-tool="wind"><i data-icon="wind"></i>Wind</button>
+      <button data-tool="light"><i data-icon="light"></i>Light</button>
+      <button data-tool="orbit"><i data-icon="orbit"></i>Orbit</button>
+      <button id="reset"><i data-icon="reset"></i>Reset</button>
+    </div>
+    <div class="params">
+      <label>Force<input type="range" id="strength" min="0" max="100" value="72"></label>
+      <label>Breeze<input type="range" id="wind" min="0" max="100" value="0"></label>
+      <label>Wetness<input type="range" id="wet" min="0" max="100" value="0"></label>
+    </div>
+  </div>
 </main>
-<script type="module" src="./fiber.js"></script>
-</body>
-</html>
-
+<aside id="drawer" hidden aria-label="Breakdown">
+  <div class="asideTitle"><h2>Breakdown</h2><button id="close" class="round" aria-label="Close breakdown"><i data-icon="close"></i></button></div>
+  <div class="views" aria-label="Rendering mode">
+    <button data-view="beauty" aria-pressed="true">Final</button><button data-view="guides">Guides</button><button data-view="clay">Clay</button><button data-view="wire">Mesh</button>
+  </div>
+  <p id="viewHelp"></p>
+  <label class="adjust">Key light<input type="range" id="lightAngle" min="-180" max="180" value="0"><output id="degrees">0°</output></label>
+  <section id="notes"></section>
+  <a href="./fiber.html" id="micro">Open the fiber microscope <i data-icon="arrow"></i></a>
+  <div class="asideEnd"><span id="status"></span><a href="./research/">Research notes ↗</a></div>
+</aside>
+<div id="boot" role="status"><img src="mark.svg" alt=""><p id="loading">Building the portrait…</p><button id="retry" hidden>Reload</button></div>
+<noscript>JavaScript and WebGL 2 are required to explore this portrait.</noscript>
+<script type="module" src="./main.js?v=7de981635814"></script></body></html>

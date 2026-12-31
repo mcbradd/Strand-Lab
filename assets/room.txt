@@ -1,0 +1,8 @@
+Artist Workshop by Oliksiy Yakovlyev, Poly Haven
+https://polyhaven.com/a/artist_workshop
+CC0 1.0 https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/artist_workshop_1k.hdr
+SHA256 F6DA9025ACADB1149C973FE2BEF53D55F4E7144285A87EC1A357520FBCAD4767
+Local processing via tools/roomBake.py. Area resampling, vertical flip, linear RGBA16F.

@@ -1,0 +1,233 @@
+import * as THREE from 'three'
+
+const lids = [
+  [[33,246,161,160,159,158,157,173,133], [33,7,163,144,145,153,154,155,133]],
+  [[263,466,388,387,386,385,384,398,362], [263,249,390,373,374,380,381,382,362]]
+]
+
+// Polar pigment density. The outer edge, collarette and pupil are shaded separately.
+function pigment(seed) {
+  const w = 512, h = 128
+  const data = new Uint8Array(w * h)
+  const rand = () => (seed = Math.imul(seed,1664525) + 1013904223 >>> 0) / 4294967296
+  const fibers = Array.from({length:w}, rand)
+  for (let y = 0; y < h; y++) {
+    const r = y / h
+    for (let x = 0; x < w; x++) {
+      const a = 2 * Math.PI * x / w
+      const warp = x + 4*Math.sin(17*a+r*4) + 2*Math.sin(31*a-r*6) + Math.sin(r*18+a*9)
+      const i = Math.floor(warp)
+      const f = THREE.MathUtils.lerp(fibers[i & 511], fibers[(i+1) & 511], warp-i)
+      const density = .23 + .49*f + .09*Math.sin(a*43+r*9) + .11*Math.cos(16*a-r*8) + .09*rand()
+      data[y*w+x] = 255 * THREE.MathUtils.clamp(density,0,1)
+    }
+  }
+  const texture = new THREE.DataTexture(data,w,h,THREE.RedFormat)
+  texture.wrapS = THREE.RepeatWrapping
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  return texture
+}
+
+const vertexShader = `
+varying vec3 local;
+varying vec3 viewRay;
+varying vec2 lid;
+void main(){
+  local = position;
+  lid = uv;
+  vec4 eye = modelViewMatrix * vec4(position,1.);
+  viewRay = -eye.xyz * mat3(modelViewMatrix);
+  gl_Position = projectionMatrix * eye;
+}`
+
+const fragmentShader = `
+uniform vec3 center, gaze, key;
+uniform sampler2D fibers;
+uniform float style, opening;
+varying vec3 local, viewRay;
+varying vec2 lid;
+void main(){
+  vec3 V = normalize(viewRay);
+  vec3 unit = normalize(local-center);
+  vec3 side = normalize(cross(vec3(0,1,0),gaze));
+  vec3 up = cross(gaze,side);
+  vec2 xy = vec2(dot(unit,side),dot(unit,up))*1.5;
+  float radial = length(xy);
+  float bulge = 1. - smoothstep(.28,.78,radial);
+  vec3 N = normalize(unit + (side*xy.x + up*xy.y)*bulge*.69);
+  // Refracted view ray intersects a shallow iris plane behind the corneal apex.
+  vec3 ray = refract(-V,N,1./1.376);
+  float depth = max(0.,1.5*dot(unit,gaze)-1.30);
+  vec3 inset = ray * depth / max(.25,-dot(ray,gaze));
+  vec2 iris = xy + vec2(dot(inset,side),dot(inset,up));
+  float r = length(iris)/.61;
+  float theta = atan(iris.y,iris.x) / 6.283185;
+  // Use angular derivatives independent of the polar seam.
+  vec2 tangent = vec2(-iris.y,iris.x) / max(.001,6.283185*dot(iris,iris));
+  vec2 dx = vec2(dot(tangent,dFdx(iris)),dFdx(r));
+  vec2 dy = vec2(dot(tangent,dFdy(iris)),dFdy(r));
+  float fiber = textureGrad(fibers,vec2(theta,r),dx,dy).r;
+  float ridge = r-.49-.065*sin(theta*78.);
+  float collar = exp(-95.*ridge*ridge);
+  vec3 brown = mix(vec3(.046,.029,.019),vec3(.132,.087,.049),fiber);
+  brown += vec3(.045,.023,.006)*collar;
+  brown *= 1. - .69*smoothstep(.79,1.,r);
+  float aa = max(.01,fwidth(r)*.6);
+  brown = mix(vec3(.012,.009,.012),brown,smoothstep(.36-aa,.36+aa,r));
+  float white = smoothstep(.933-aa,1.068+aa,r);
+  float corner = smoothstep(.58,1.,lid.x);
+  float temple = 1.-smoothstep(.0,.28,lid.x);
+  vec3 sclera = mix(vec3(.397,.337,.31),vec3(.306,.093,.082),corner*.88+temple*.48);
+  sclera *= .98+.025*sin(14.*local.y+11.*sin(6.*local.x));
+  sclera *= 1.-.27*exp(-10.*max(r-.97,0.));
+  sclera *= .68+.32*max(dot(N,V),0.);
+  float phase = 97.*local.y+4.*sin(8.*local.x)+sin(27.*local.x);
+  float vessels = sin(phase)*(1.-smoothstep(.5,2.,fwidth(phase)));
+  sclera *= 1.-vec3(.06,.33,.31)*smoothstep(.97,1.,vessels)*(corner+temple);
+  vec3 color = mix(brown,sclera,white);
+  float shadow = (1.-.77*exp(-3.1*(1.-lid.y)))*(1.-.54*exp(-5.*lid.y));
+  shadow *= 1.-.33*(temple+corner);
+  color *= shadow*(.42+.52*max(dot(N,key),0.));
+  color *= 1.-.17*smoothstep(.56,.97,r)*(1.-white);
+  float upper = smoothstep(.78,1.,lid.y);
+  float lower = 1.-smoothstep(.0,.21,lid.y);
+  color = mix(color,vec3(.061,.021,.018),upper*.94);
+  color = mix(color,vec3(.242,.091,.073),lower*.84);
+  color = mix(color,vec3(.21,.064,.051),smoothstep(.8,1.,lid.x));
+  float spec = max(0., dot(N,normalize(V+key)));
+  float glint = pow(spec,1200.)*2.6 + pow(spec,90.)*.045;
+  vec3 reflected = reflect(-V,N);
+  vec3 softbox = normalize(vec3(-.24,.35,.94));
+  vec3 separation = reflected-softbox;
+  float fill = .77*exp(-dot(separation*vec3(10.,29.,10.),separation*vec3(10.,29.,10.)));
+  float tear = lid.y-.095;
+  float meniscus = exp(-460.*tear*tear);
+  float reflection = .087*pow(max(0.,dot(reflected,normalize(vec3(.3,.46,.8)))),9.);
+  color += vec3(1.,.96,.89)*(glint+fill+reflection+meniscus*.12*spec*spec)*(1.-upper);
+  color = mix(vec3(.066,.024,.021),color,smoothstep(.14,.31,opening));
+  if(style>0.) color = vec3(.48)*(.5+.55*max(dot(N,key),0.));
+  gl_FragColor = vec4(color,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
+
+function surface(head, side, high) {
+  const columns = high ? 64 : 32
+  const rows = high ? 16 : 10
+  const geometry = new THREE.BufferGeometry()
+  const count = (columns+1)*(rows+1)
+  const points = new THREE.BufferAttribute(new Float32Array(3*count),3)
+  const uv = new THREE.BufferAttribute(new Float32Array(2*count),2)
+  const index = []
+  for (let j=0;j<=rows;j++) {
+    for (let i=0;i<=columns;i++) {
+      const a = j*(columns+1)+i
+      uv.setXY(a,i/columns,j/rows)
+      if (i<columns && j<rows) index.push(a,a+1,a+columns+1,a+1,a+columns+2,a+columns+1)
+    }
+  }
+  geometry.setIndex(index)
+  geometry.setAttribute('position',points)
+  geometry.setAttribute('uv',uv)
+  const center = new THREE.Vector3(side ? 3.15 : -3.15,0,-1.5)
+  const gaze = new THREE.Vector3()
+  const key = new THREE.Vector3()
+  const material = new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, side:THREE.DoubleSide,
+    uniforms:{ center:{value:center}, gaze:{value:gaze}, key:{value:key},
+      fibers:{value:pigment(83+side)}, style:{value:0}, opening:{value:0} }
+  })
+  const mesh = new THREE.Mesh(geometry,material)
+  mesh.frustumCulled = false
+  head.add(mesh)
+  const lashes = new THREE.BufferGeometry()
+  const lashCount = high ? 90 : 54
+  const tips = new THREE.BufferAttribute(new Float32Array(lashCount*5*3),3)
+  const strips = []
+  for (let i=0;i<lashCount;i++) {
+    const a = i*5
+    strips.push(a,a+1,a+2,a+1,a+3,a+2,a+2,a+3,a+4)
+  }
+  lashes.setIndex(strips)
+  lashes.setAttribute('position',tips)
+  const fringe = new THREE.Mesh(lashes,new THREE.MeshBasicMaterial({color:0x291914,side:THREE.DoubleSide}))
+  fringe.frustumCulled = false
+  head.add(fringe)
+  const lo = new THREE.Vector3(), hi = new THREE.Vector3(), p = new THREE.Vector3()
+  function sample(source, curve, t, out) {
+    const segment = Math.min(7,Math.floor(t*8))
+    const a = curve[segment]*3, b = curve[segment+1]*3
+    return out.fromArray(source,a).lerp(p.fromArray(source,b),8*t-segment)
+  }
+  return (source,state,light) => {
+    key.copy(light)
+    material.uniforms.style.value = state.view === 'beauty' ? 0 : 1
+    material.wireframe = state.view === 'wire'
+    fringe.visible = state.view === 'beauty'
+    gaze.fromArray(source,(468+side*5)*3).sub(center)
+    gaze.z = Math.sqrt(Math.max(.55,2.25-gaze.x*gaze.x-gaze.y*gaze.y))
+    gaze.normalize()
+    material.uniforms.opening.value = source[lids[side][0][4]*3+1]-source[lids[side][1][4]*3+1]
+    for (let i=0;i<=columns;i++) {
+      sample(source,lids[side][0],i/columns,hi)
+      sample(source,lids[side][1],i/columns,lo)
+      for (let j=0;j<=rows;j++) {
+        const t = j/rows
+        p.copy(lo).lerp(hi,t)
+        // Keep the actual opening watertight at its linear boundary.
+        const dx = p.x-center.x
+        const z = center.z+Math.sqrt(Math.max(0,2.25-dx*dx-p.y*p.y))
+        const irisDistance = Math.hypot(dx-1.5*gaze.x,p.y-1.5*gaze.y)
+        const bulge = .073*(1-THREE.MathUtils.smoothstep(irisDistance,0,.72))
+        p.z += Math.max(0,z+bulge-p.z)*4*t*(1-t)
+        points.setXYZ(j*(columns+1)+i,p.x,p.y,p.z)
+      }
+    }
+    for (let i=0;i<lashCount;i++) {
+      const lower = i >= lashCount*.87
+      const t = (lower ? (i/lashCount-.87)*6.24 : i/lashCount*.996)+.008*Math.sin(i*7.9)
+      sample(source,lids[side][lower ? 1 : 0],.035+t,hi)
+      const len = (.13+.22*Math.sin(t*3.14))*(1+.23*Math.sin(i*91.3))*(lower ? .32 : 1)
+      const fan = (t-.61+.06*Math.sin(i*8))*len*(side ? -1 : 1)
+      const open = THREE.MathUtils.smoothstep(material.uniforms.opening.value,.04,.58)
+      const lift = lower ? -.44 : THREE.MathUtils.lerp(-.5,.22,open)
+      const width = lower ? .003 : .014
+      const a = i*5
+      tips.setXYZ(a,hi.x-width,hi.y,hi.z)
+      tips.setXYZ(a+1,hi.x+width,hi.y,hi.z)
+      tips.setXYZ(a+2,hi.x+fan*.5-width*.59,hi.y+len*lift*.21,hi.z+len*.53)
+      tips.setXYZ(a+3,hi.x+fan*.5+width*.59,hi.y+len*lift*.21,hi.z+len*.53)
+      tips.setXYZ(a+4,hi.x+fan,hi.y+len*lift,hi.z+len)
+    }
+    points.needsUpdate = tips.needsUpdate = true
+  }
+}
+
+export function createEyes({head,tier}) {
+  const eyes = [surface(head,0,tier==='high'),surface(head,1,tier==='high')]
+  const light = new THREE.Vector3()
+  const orientation = new THREE.Quaternion()
+  let key
+  return { update(positions,state) {
+    if (!key) head.parent?.traverse(node => {
+      if (node.isDirectionalLight && (!key || node.intensity>key.intensity)) key = node
+    })
+    if (key) light.copy(key.position).sub(key.target.position)
+    else light.set(6,5,5)
+    light.applyQuaternion(head.getWorldQuaternion(orientation).invert()).normalize()
+    for (const eye of eyes) eye(positions,state,light)
+  }}
+}
+
+
+
+
+
+
+
+
+
+
