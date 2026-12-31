@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#181613">
 <title>Strand Lab · Interactive portrait</title>
-<link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./style.css?v=7de981635814">
+<link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./style.css?v=47fbb72d2522">
 <script type="importmap">{"imports":{"three":"./vendor/three.js"}}</script>
 </head>
-<body data-version="7de981635814" data-mode="film">
+<body data-version="47fbb72d2522" data-mode="film">
 <main id="viewer">
   <canvas id="stage" aria-label="Interactive 3D portrait. Drag to orbit, pinch or scroll to zoom. Press space to play or pause." tabindex="0"></canvas>
   <div id="shade"></div>
@@ -66,11 +66,11 @@
     <button data-view="beauty" aria-pressed="true">Final</button><button data-view="guides">Guides</button><button data-view="clay">Clay</button><button data-view="wire">Mesh</button>
   </div>
   <p id="viewHelp"></p>
-  <label class="adjust">Key light<input type="range" id="lightAngle" min="-180" max="180" value="0"><output id="degrees">0°</output></label>
+  <div class="lightRow"><label class="adjust">Key light<input type="range" id="lightAngle" min="-180" max="180" value="0"><output id="degrees">0°</output></label><button id="neutral" class="round" aria-label="Restore camera, light and skin" title="Restore camera, light and skin"><i data-icon="reset"></i></button></div>
   <section id="notes"></section>
   <a href="./fiber.html" id="micro">Open the fiber microscope <i data-icon="arrow"></i></a>
   <div class="asideEnd"><span id="status"></span><a href="./research/">Research notes ↗</a></div>
 </aside>
 <div id="boot" role="status"><img src="mark.svg" alt=""><p id="loading">Building the portrait…</p><button id="retry" hidden>Reload</button></div>
 <noscript>JavaScript and WebGL 2 are required to explore this portrait.</noscript>
-<script type="module" src="./main.js?v=7de981635814"></script></body></html>
+<script type="module" src="./main.js?v=47fbb72d2522"></script></body></html>

@@ -1,12 +1,13 @@
 import * as THREE from 'three'
-import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=7de981635814'
-import {fibers} from './hairFiber.js?v=7de981635814'
-import {lag} from './hairMotion.js?v=7de981635814'
+import {grow,undercoat,ease,sat,mix} from './hairGroom.js?v=47fbb72d2522'
+import {fibers} from './hairFiber.js?v=47fbb72d2522'
+import {lag} from './hairMotion.js?v=47fbb72d2522'
 
 const profiles={
   high:[1230,24,28,.027],
   medium:[836,19,19,.038],
-  low:[539,15,13,.061]
+  low:[539,15,13,.061],
+  eco:[352,12,8,.084]
 }
 const {sin,cos,sqrt,min,max,abs}=Math
 const V=THREE.Vector3
@@ -96,11 +97,11 @@ export async function createHair({head,renderer,tier='high'}) {
     const cur=(j*(n+1)+i)*3,t=i/n,g=guides[j]
     local[cur]=sin(g.phase+t*6.78)
     local[cur+1]=cos(g.phase+t*5.22)
-    local[cur+2]=1-.36*ease(.14,.9,t)+.125*sin(8*t+g.phase)*t
+    local[cur+2]=1-.54*ease(.14,.93,t)+.157*sin(8*t+g.phase)*t
   }
   const cap=undercoat()
   head.add(mesh,cap)
-  const shade=shadows(tier==='low'?42:66)
+  const shade=shadows(tier==='eco'?30:tier==='low'?42:66)
   let clock=0,lastMode='',lastKey='',touched=false
   const inv=new THREE.Quaternion(), key=new V(), first=new V(), tangent=new V(), up=new V(0,1,0)
   function update(s) {
@@ -129,6 +130,12 @@ export async function createHair({head,renderer,tier='high'}) {
     u.key.value.set(6,5,5).applyAxisAngle(up,s.lightAngle||0).normalize()
     key.copy(u.key.value).applyQuaternion(inv.copy(head.quaternion).invert())
     const breeze=film?time:clock
+    // The fingers trap a tuft, carry its middle upward, then let the
+    // unconstrained ends fan to the left. Profile after release is inferred.
+    const ruffle=f>937&&f<1010
+    const rake=f<972?f-941:f-975
+    const pick=ruffle?ease(5,17,rake)*ease(31,20,rake):0
+    const tear=ruffle?ease(16,23,rake)*ease(31,23,rake):0
     const strength=s.strength??.65
     let active=false
     for(let j=0;j<size;j++){
@@ -137,11 +144,12 @@ export async function createHair({head,renderer,tier='high'}) {
       const right=ease(g.part-1.2,g.part+1.2,root.x)
       const scale=.35+.65*top
       const length=g.length,phaseSine=sin(phase)
+      const grip=pick*top*ease(-5.36,-1,root.z)*ease(4.58,1.42,abs(root.x+1.22+phaseSine*.43))
       for(let i=0;i<=n;i++){
         const t=i/n,m=motion[i],cur=(start+i)*3,id=cur*4
         const part=right*m.part
-        const L=sat(m.left*(1-part)+m.rough*.081*phaseSine)
-        const R=sat(m.right*part)
+        const L=sat(m.left*(1-part)+m.rough*.081*phaseSine+.063*g.lock*m.left)
+        const R=sat(m.right*part*(1+.112*g.lock))
         const a=min(1,L*2), b=max(0,L*2-1), c=min(1,R*2), d=max(0,R*2-1)
         const w=(1-a)*(1-c),w1=(a-b)*(1-R*.7),w2=b,w3=(c-d)*(1-L*.7),w4=d
         const norm=1/(w+w1+w2+w3+w4)
@@ -153,8 +161,17 @@ export async function createHair({head,renderer,tier='high'}) {
         const scrunch=m.rough*vol
         const k1=local[cur],k2=local[cur+1]
         x+=m.x*free+scrunch*(k1+lift)+m.lift*vol*(2.1*phaseSine-x*.18)
-        y+=m.y*free+scrunch*(k2+lift*.66)+m.lift*vol*(6.4+1.33*lift)-wet*free*1.9
+        y+=m.y*free+scrunch*(k2+lift*.66)+m.lift*vol*(3.2+1.56*lift)-wet*free*1.9
         z+=m.z*free+scrunch*(.89*k1+.2)+m.lift*vol*(2.41+1.19*k2)
+        if(grip>0){
+          const reach=ease(0,.55,t),tip=ease(.32,1,t)
+          const spacing=g.lock+phaseSine*.73
+          const flare=tear*(1+lift*.36)
+          const peak=mix(12.8,16.34,ease(11,20,rake))
+          x=mix(x,-.5+.21*root.x+.76*spacing+tip*(-6.32-3.61*flare+2.12*k1)-1.82*flare,grip*reach)
+          y=mix(y,peak+.75*lift+tip*(.96+1.58*k2-3.07*flare)+1.23*flare*spacing+1.49*sin(tip*3.14159),grip*reach)
+          z=mix(z,-.86+root.z*.34+k1+tip*(1.4+1.43*k1)+1.1*flare,grip*reach)
+        }
         let ax=0,ay=0,az=0
         if(wind>0){
           const force=wind*free*(1-.58*wet)

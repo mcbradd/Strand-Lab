@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {setup} from './interface.js?v=7de981635814'
+import {setup} from './interface.js?v=47fbb72d2522'
 
 const $=id=>document.getElementById(id), canvas=$('stage'),clamp=THREE.MathUtils.clamp
 const V=THREE.Vector3, up=new V(0,1,0)
@@ -10,25 +10,42 @@ const fail=error=>{
  $('retry').hidden=false;$('retry').onclick=()=>location.reload()
 }
 async function launch(){
- const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'})
+ const query=new URLSearchParams(location.search)
+ const aa=query.get('aa')!=='0'
+ const gl=canvas.getContext('webgl2',{alpha:false,antialias:aa,powerPreference:'high-performance'})
  if(!gl)throw Error('WebGL 2 context unavailable')
  const renderer=new THREE.WebGLRenderer({canvas,context:gl,antialias:true})
  renderer.toneMapping=THREE.ACESFilmicToneMapping
  renderer.toneMappingExposure=1
  renderer.outputColorSpace=THREE.SRGBColorSpace
- const query=new URLSearchParams(location.search)
  const coarse=matchMedia('(pointer:coarse)').matches, threads=navigator.hardwareConcurrency||4
  const chosen=query.get('tier')
- const tier=['high','medium','low'].includes(chosen)?chosen:coarse?(Math.min(screen.width,screen.height)<650?'low':'medium'):threads>=10?'high':threads<4?'low':'medium'
+ const tier=['high','medium','low','eco'].includes(chosen)?chosen:coarse?(Math.min(screen.width,screen.height)<650?'low':'medium'):threads>=10?'high':threads<4?'low':'medium'
  const scene=new THREE.Scene(),head=new THREE.Group(),camera=new THREE.PerspectiveCamera(38,1,.5,300)
  head.name='Eye center';scene.add(head)
  const key=new THREE.DirectionalLight(0xfff5e7,2.1)
+ const shadows=query.get('shadows')==='1'||(tier!=='eco'&&tier!=='low'&&query.get('shadows')!=='0')
+ if(shadows){
+   renderer.shadowMap.enabled=true
+   renderer.shadowMap.type=THREE.PCFShadowMap
+   key.castShadow=true
+   const shadow=key.shadow
+   const size={eco:384,low:512,medium:1024,high:1536}[tier]
+   shadow.mapSize.set(size,size)
+   Object.assign(shadow.camera,{left:-34,right:34,top:28,bottom:-34,near:18,far:160})
+   shadow.camera.updateProjectionMatrix()
+   shadow.normalBias=.056
+   shadow.bias=-.00036
+   shadow.intensity=.84
+   shadow.radius=size/370
+ }
  const rim=new THREE.DirectionalLight(0xfff5e8,2),fill=new THREE.DirectionalLight(0xc8ddff,.65)
  fill.position.set(-6,1,3);rim.position.set(-4,6,-5)
  scene.add(key,rim,fill,new THREE.HemisphereLight(0xfff4e9,0xb9bdca,1.55))
- const limits={high:3220000,medium:1810000,low:960000}
- let quality=1,yaw=0,pitch=0,distance=54,last=0,renderNext=true
- function orbit(a=yaw,b=pitch,z=distance){
+ const limits={high:3220000,medium:1810000,low:960000,eco:400000}
+ let quality=1,yaw=0,pitch=0,distance=54,last=0,renderNext=true,autoFrame=true
+ function orbit(a=yaw,b=pitch,z=distance,follow=false){
+   autoFrame=follow
    yaw=a;pitch=clamp(b,-.58,1.46);distance=clamp(z,26,80)
    camera.position.setFromSphericalCoords(distance,Math.PI/2-pitch,yaw)
    camera.lookAt(0,0,0);camera.updateMatrixWorld();renderNext=true
@@ -41,27 +58,68 @@ async function launch(){
    renderer.setPixelRatio(Math.min(devicePixelRatio,Math.sqrt(limits[tier]/w/h),2.6)*quality)
    renderer.setSize(w,h,false);renderNext=true
  }
- resize();orbit()
+ const home=()=>orbit(0,0,54,true)
+ resize();home()
  new ResizeObserver(resize).observe($('viewer'))
  const params={scene,head,camera,renderer,tier}
  const names=['Face','Body','Action','Hair','Room']
  const parts={}
  let count=0
  await Promise.all(names.map(async n=>{
-   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=7de981635814')
-   parts[id]=await mod['create'+n](params)
+   const id=n.toLowerCase(),mod=await import('./'+id+'.js?v=47fbb72d2522')
+   parts[id]=await mod['create'+n](tier==='eco'&&n!=='Hair'?{...params,tier:'low'}:params)
    $('loading').textContent='Building the portrait · '+ ++count+' / 5'
  }))
  const duration=1169/30
+ if(shadows){
+   // A small bundle around each *moving* guide blocks the key on the forehead,
+   // shoulders and hands. Reuse the existing position texture without CPU copies.
+   const fibers=parts.hair.mesh, guideCount=parts.hair.guideCount
+   const shadowGeo=new THREE.InstancedBufferGeometry()
+   shadowGeo.setAttribute('position',fibers.geometry.getAttribute('position'))
+   shadowGeo.setIndex(fibers.geometry.index)
+   shadowGeo.instanceCount=guideCount
+   const invisible=new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+   invisible.colorWrite=false;invisible.depthWrite=false
+   const caster=new THREE.Mesh(shadowGeo,invisible)
+   caster.name='Lock shadows'
+   caster.frustumCulled=false
+   caster.castShadow=true
+   caster.layers.set(1)
+   key.shadow.camera.layers.enable(1)
+   // The shadow camera includes layer 1. The color camera omits it.
+   const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide})
+   depth.onBeforeCompile=shader=>{
+     shader.uniforms.paths=fibers.material.uniforms.paths
+     shader.uniforms.diameter={value:{high:.185,medium:.245,low:.34,eco:.43}[tier]}
+     shader.vertexShader='uniform sampler2D paths; uniform float diameter;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+       ivec2 coord=ivec2(int(position.x)*3,gl_InstanceID);
+       vec3 center=texelFetch(paths,coord,0).xyz;
+       vec3 axis=texelFetch(paths,coord+ivec2(1,0),0).xyz;
+       vec3 toSource=vec3(modelViewMatrix[0].z,modelViewMatrix[1].z,modelViewMatrix[2].z);
+       vec3 span=cross(axis,toSource);
+       float width=diameter*(1.0-smoothstep(.57,.98,position.y))*smoothstep(0.0,.18,position.y);
+       vec3 transformed=center+position.z*width*span*inversesqrt(max(.0001,dot(span,span)));`)
+   }
+   caster.customDepthMaterial=depth
+   head.add(caster)
+ }
  const state={time:0,dt:0,rate:1,playing:!matchMedia('(prefers-reduced-motion: reduce)').matches,seek:true,mode:'film',view:'beauty',tool:'comb',wind:0,wet:0,strength:.72,lightAngle:0,contact:null,brush:null,reset:true}
  const pause=()=>{state.playing=false}
  const seek=t=>{state.time=clamp(t,0,1168/30);state.seek=true;renderNext=true}
- const api={...params,parts,state,seek,pause,resize,orbit,zoom}
+ const api={...params,parts,state,seek,pause,resize,orbit,zoom,home}
  const ui=setup(api)
  if(query.has('t')){pause();seek(+query.get('t')||0)}
  window.strand=api
  function draw(){
-   key.position.set(6,5,5).applyAxisAngle(up,state.lightAngle)
+   if(autoFrame){
+     const f=state.time*30, ease=THREE.MathUtils.smoothstep
+     const lift=ease(f,908,948)*(1-ease(f,1045,1087))
+     const brush=ease(f,174,210)*(1-ease(f,878,915))
+     const factor=clamp((camera.aspect-.48)/.27,.28,1)
+     orbit(0,0,54+(15*lift+6*brush)*factor,true)
+   }
+   key.position.set(60,50,50).applyAxisAngle(up,state.lightAngle)
    for(const name of names)parts[name.toLowerCase()].update(state)
    renderer.render(scene,camera);ui.display()
    state.seek=state.reset=false
@@ -81,7 +139,7 @@ async function launch(){
        state.time+=elapsed*state.rate
        if(state.time>=duration){state.time%=duration;state.seek=true}
      }
-     const next=[state.playing,state.time,state.mode,state.view,state.lightAngle,state.tool].join('/')
+     const next=[state.playing,state.time,state.mode,state.view,state.lightAngle,state.tool,state.scatter,state.roughness].join('/')
      if(renderNext||signature!==next||state.seek||state.reset||state.mode==='play'){
        draw();signature=next
        if(cooldown>0)cooldown--
@@ -103,7 +161,7 @@ async function launch(){
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
  requestAnimationFrame(tick)
 }
-function connect({state:s,head,parts,camera,orbit,zoom},ui){
+function connect({state:s,head,parts,camera,orbit,zoom,home},ui){
  const pointers=new Map(),ray=new THREE.Raycaster(),inverse=new THREE.Matrix4(),plane=new THREE.Plane()
  let gesture='',prevSpan=0,grab=new V(),position=new V()
  const span=()=>{const [a,b]=[...pointers.values()];return Math.hypot(a.x-b.x,a.y-b.y)}
@@ -153,6 +211,6 @@ function connect({state:s,head,parts,camera,orbit,zoom},ui){
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=up
  window.addEventListener('blur',()=>{pointers.clear();release()})
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode?14:1),-120,120)*.0012))},{passive:false})
- canvas.ondblclick=()=>{if(s.mode==='film'||s.tool==='orbit')orbit(0,0,54)}
+ canvas.ondblclick=()=>{if(s.mode==='film'||s.tool==='orbit')home()}
 }
 launch().catch(fail)

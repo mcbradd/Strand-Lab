@@ -3,7 +3,7 @@ import * as THREE from 'three'
 // Artist Workshop by Oliksiy Yakovlyev, Poly Haven (CC0).
 // https://polyhaven.com/a/artist_workshop | https://polyhaven.com/license
 export async function createRoom({ scene, renderer }) {
-  const response = await fetch(new URL('./assets/room.rgba16f?v=7de981635814', import.meta.url))
+  const response = await fetch(new URL('./assets/room.rgba16f?v=47fbb72d2522', import.meta.url))
   if (!response.ok) throw new Error('Room HDR failed to load')
   const pixels = new Uint16Array(await response.arrayBuffer())
   if (pixels.length !== 512 * 256 * 4) throw new Error('Incomplete room HDR')

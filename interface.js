@@ -27,16 +27,37 @@ export function setup(api){
  const rates=[1,.5,.25,1.5]
  const hair=parts.hair
  const notes=[
-  ['The groom',hair.guideCount.toLocaleString('en-US')+' curves grow from the scalp. The GPU spreads '+hair.strandCount.toLocaleString('en-US')+' tapered fibers around them. Brush strokes change the shape of the guides, and the tips follow the roots with a delay. Select Guides to see the paths.'],
+  ['The groom',hair.guideCount.toLocaleString('en-US')+' curves grow from the scalp. The GPU spreads '+hair.strandCount.toLocaleString('en-US')+' tapered fibers around them. In Playground, the comb changes their resting shape. Lift and wind bend them like springs. Wet strands gather into tighter locks and settle faster.'],
   ['Light on hair','Move the key light. Each highlight follows the direction of the fiber. The shader estimates a pale surface reflection, a tinted internal reflection and light coming through from behind. Silver strands absorb less light.'],
-  ['Skin and expression','MediaPipe follows 478 landmarks in the source. Three photographic views supply skin color. Fine relief breaks up the highlights. A warm diffuse term approximates light scattered under the skin. Try Clay to separate shape from color.'],
+  ['Skin and expression','MediaPipe follows 478 facial landmarks. Photographs supply skin color. As the light moves, the shader estimates how far each color spreads under a curved patch of skin. Red travels farther. Lower diffusion to see the change along the nose. Roughness controls the width of the highlights.'],
   ['Eyes','The eyelid edges move with the captured expression. A curved surface bends the apparent position of the iris and adds wet reflections. Zoom in and move the light to see the catchlights travel.'],
-  ['Motion and reconstruction','This in-progress 38.97-second study uses a 30 fps iPhone performance. Pose and expression are tracked, with 53 unreliable frames interpolated. The brush, hands and changing hairstyle follow authored paths. The ears, rear head, hidden surfaces and depth are inferred. The original camera movement is removed to keep the eyes centered.'],
+  ['Motion and reconstruction','This 38.97-second study uses a 30 fps iPhone take. Tracking bridges 53 uncertain head poses and 79 expression samples. The paddle and hand follow 26 brush strokes and four hand gestures. Contact depth and hidden surfaces are estimates. The camera orbits the midpoint between the eyes.'],
   ['Studio and controls','The Artist Workshop panorama by Oliksiy Yakovlyev at Poly Haven supplies the room and indirect light. It rotates with the view and has no positional parallax. Use Space to pause, arrow keys to step frames, H for the front view and Esc to close this panel.']
  ]
  for(const [heading,copy] of notes){
    const el=document.createElement('details'),h=document.createElement('summary'),p=document.createElement('p')
    h.textContent=heading;p.textContent=copy;el.append(h,p);$('notes').append(el)
+   if(heading==='Skin and expression'){
+     for(const [field,name,initial] of [['scatter','Diffusion',100],['roughness','Roughness',81]]){
+       const label=document.createElement('label'),input=document.createElement('input'),readout=document.createElement('output')
+       label.className='adjust';label.textContent=name;input.type='range';input.min=field==='roughness'?12:0;input.max=100;input.value=initial;input.id=field
+       label.append(input,readout);el.append(label)
+       function adjust(){s[field]=Number(input.value)/100;readout.textContent=input.value+'%';range(field)}
+       input.oninput=()=>{view('beauty');adjust()};adjust()
+     }
+   }
+   const presets={
+     'The groom':['See the guides',()=>view('guides')],
+     'Light on hair':['Move light behind',()=>{view('beauty');light(2.04)}],
+     'Skin and expression':['Inspect skin',()=>{view('beauty');api.orbit(-.34,.04,29);light(.74)}],
+     'Eyes':['Inspect eyes',()=>{view('beauty');api.orbit(0,0,26);light(-.54)}]
+   }
+   if(presets[heading]){
+     const [title,act]=presets[heading]
+     const inspect=document.createElement('button');inspect.textContent=title;inspect.className='inspect'
+     inspect.onclick=()=>{api.pause();beforeDrawer=false;act()};el.append(inspect)
+   }
+   el.ontoggle=()=>{if(el.open)for(const item of $('notes').children)if(item!==el)item.open=false}
  }
  $('notes').firstChild.open=true
  $('status').textContent='WebGL 2 · '+tier[0].toUpperCase()+tier.slice(1)+' detail'
@@ -50,6 +71,10 @@ export function setup(api){
    api.resize()
  }
  click('breakdown',()=>open($('drawer').hidden));click('close',()=>open(false))
+ click('neutral',()=>{
+   api.home();view('beauty');light(0)
+   for(const [id,value] of [['scatter',100],['roughness',81]]){$(id).value=value;$(id).oninput()}
+ })
  function range(id){
    const r=$(id);r.style.setProperty('--pc',(r.value-r.min)/(r.max-r.min)*100+'%')
  }
@@ -75,7 +100,7 @@ export function setup(api){
    for(const id of ['film','play'])$(id).setAttribute('aria-pressed',next===id)
  }
  click('play',()=>mode('play'));click('film',()=>mode('film'));click('reset',reset)
- click('home',()=>api.orbit(0,0,54))
+ click('home',api.home)
  click('near',()=>api.zoom(.84));click('far',()=>api.zoom(1.19))
  click('toggle',()=>{s.playing=!s.playing})
  click('speed',()=>{rateIndex=(rateIndex+1)%rates.length;s.rate=rates[rateIndex];$('speed').textContent=s.rate+'×'})
@@ -89,7 +114,7 @@ export function setup(api){
  document.addEventListener('keydown',e=>{
    if(e.key==='Escape'&&!$('drawer').hidden) open(false)
    if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,summary,button,a'))return
-   if(e.key==='h'||e.key==='H')api.orbit(0,0,54)
+   if(e.key==='h'||e.key==='H')api.home()
    if(s.mode!=='film')return
    if(e.code==='Space'){e.preventDefault();s.playing=!s.playing}
    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){api.pause();api.seek(s.time+(e.key==='ArrowLeft'?-1:1)/30)}

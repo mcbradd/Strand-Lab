@@ -34,17 +34,19 @@ const vertexShader=`
     float loose=1.0+0.55*roughness;
     float frizz=(.019+.048*t+fly*t*t*.29)*min(1.,right.w*.59)*loose*(1.0-.76*wet);
     float shrink=1.0-wet*.55*smoothstep(.02,.35,t);
-    float gather=direction.w*shrink;
+    // A short sideburn needs a tighter bundle than a long forelock,
+    // including on sparse devices where one strip represents many hairs.
+    float gather=direction.w*shrink*mix(.31,1.,smoothstep(.1,.62,right.w));
     vec2 curl=vec2(sin(wave),cos(wave*1.24));
     vec2 disc=strand.yz*gather+frizz*curl;
-    float scuff=fly*(.54+.6*t)*sin(3.14159*t);
+    float scuff=fly*(.54+.6*t)*sin(3.14159*t)*min(1.,right.w*.51);
     disc+=scuff*vec2(cos(14.0*f),sin(14.0*f))*(1.0-wet);
-    float taper=1.-smoothstep(.68+f*.22,1.,t);
-    float shorten=(f-.5)*right.w*t*t;
+    float taper=1.-smoothstep(.58+f*.27,1.,t);
+    float shorten=(f-.5)*right.w*t*t*1.44;
     vec3 p=center.xyz+(1.0-guides)*(disc.x*U+disc.y*B+shorten*T);
-    if(t<.13) {
+    if(t<.13 && guides<.5) {
       vec3 q=p+vec3(0.,0.,7.);
-      q*=mix(.991/length(q/vec3(7.65,10.6,9.5)),1.,smoothstep(.0,.13,t));
+      q*=mix((.976+.022*f)/length(q/vec3(7.65,10.6,9.5)),1.,smoothstep(.0,.13,t));
       p=q-vec3(0.,0.,7.);
     }
     vec3 v=(modelViewMatrix*vec4(p,1.)).xyz;
@@ -68,11 +70,12 @@ const vertexShader=`
     float direct=clamp(.48+.66*dot(N,light),.05,1.);
     float ao=center.w;
     gloss=vec4(sky,direct,ao,f);
-    edge=vec2(position.z,opacity*(1.-smoothstep(.93,1.,t))*(.1+.9*smoothstep(0.,.13,t)));
+    edge=vec2(position.z,opacity*(1.-smoothstep(.76+.17*f,1.,t))*(.19+.81*smoothstep(.0,.044+.08*(1.-f),t)));
     pigment=dye.rgb*mix(vec3(.73,.72,.75),vec3(1.26,1.17,1.06),t)*(1.-.5*wet);
     // Keratin and scatter from the skin soften contrast in the first mm.
-    float growth=smoothstep(.0,1.65,t*right.w*7.4);
-    pigment=mix(vec3(.257,.141,.092)*(.58+.5*f),pigment,.27+.73*growth);
+    pigment+=vec3(.118,.083,.049)*smoothstep(.51,.96,t)*smoothstep(1.22,2.6,right.w)*(.22+1.15*f);
+    float growth=smoothstep(.0,.83,t*right.w*7.4);
+    pigment=mix(vec3(.206,.113,.081)*(.58+.5*f),pigment,.27+.73*growth);
     if(guides>.5)edge.y=1.;
   }
 `
@@ -99,7 +102,7 @@ const fragmentShader=`
     float r=longitudinal-.091+.051*seed;
     float trt=longitudinal+.126;
     float tt=longitudinal+.035;
-    float reflection=exp2(-r*r*(58.+41.*wet))*sqrt(azimuth)*(.088+.084*wet);
+    float reflection=exp2(-r*r*(58.+41.*wet))*sqrt(azimuth)*(.097+.084*wet);
     float bounce=exp2(-trt*trt*20.)*(.31+.18*azimuth);
     float through=exp2(-tt*tt*35.)*pow(1.-azimuth,3.)*1.27;
     return ci*(base*(.44+bounce+through)+vec3(reflection));
@@ -149,7 +152,7 @@ export function fibers(data,guides,segments,family,diameter,rand,msaa) {
     const silver=rand()<g.silver
     const b=g.brightness*(.66+rand()*.65)
     strands.set([k,radius*Math.cos(angle),radius*Math.sin(angle),fly],i*4)
-    dyes.set(silver?[.152*b,.143*b,.134*b,rand()]:[.064*b,.047*b,.036*b,rand()],i*4)
+    dyes.set(silver?[.164*b,.153*b,.144*b,rand()]:[.064*b,.047*b,.036*b,rand()],i*4)
   }
   geometry.setAttribute('strand',new THREE.InstancedBufferAttribute(strands,4))
   geometry.setAttribute('dye',new THREE.InstancedBufferAttribute(dyes,4))

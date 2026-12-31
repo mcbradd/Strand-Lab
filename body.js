@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { sampleAction } from './actionTrack.js?v=7de981635814'
+import { sampleAction } from './actionTrack.js?v=47fbb72d2522'
 
 const { PI, sin, cos, exp, abs, pow } = Math
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -165,7 +165,7 @@ export async function createBody({scene, head, tier}) {
   }
   const fleece = material('Heathered fleece',{map:bands()})
   const rib = material('Rib knit', {bumpScale: .045})
-  const lining = material('Chartreuse satin', {roughness:.49, bumpScale:.012})
+  const lining = material('Chartreuse lining', {roughness:.85, bumpScale:.038})
   const jersey = material('Printed jersey', {map:print(), bumpScale:.023})
   const pores = new Uint8Array(256 * 256)
   let seed = 48
@@ -290,7 +290,7 @@ export async function createBody({scene, head, tier}) {
     const muscle = .59*SCM*peak((v-.43)/.29) + .42*adam - .35*hollow
     const crease = .094*sin(49*v+2.4*s+1.75*c)*peak((v-.39)/.19)
     const cl = peak((v-.612-.084*abs(s))/.046)
-    const radius = muscle + crease + .24*cl
+    const radius = muscle + crease + .28*cl
     const nape = ease(-c*1.5) * peak((v-.2)/.18)
     const chin = ease(c*1.5) * peak((v-.25)/.11)
     return V(s*(width+radius+.16*nape),height + 2.3*(1-c)*ease((v-.35)*3.6) + .12*s,
@@ -302,11 +302,13 @@ export async function createBody({scene, head, tier}) {
     const jaw = peak((a-.045)/1.22) * peak((v-.41)/.29)
     const throat = peak(a/.41) * peak((v-.72)/.17)
     const collarShadow = peak((v-1)/.15)
-    const shade = .93 - .46*jaw - .12*throat - .19*collarShadow + .11*ease(-cos(a))*peak((v-.3)/.19)
+    const shade = .94 - .22*jaw - .12*throat - .19*collarShadow + .11*ease(-cos(a))*peak((v-.3)/.19)
     return [neckPoint(a,v*(collarV(a)+.042)),color('#ffffff').multiplyScalar(shade),[u,1-v],[12*u,5*v]]
   },true)
   const neckPositions = neck.mesh.geometry.attributes.position
   const rest = neckPositions.array.slice()
+  const skinColor = neck.mesh.geometry.attributes.color
+  const restTone = skinColor.array.slice()
     const collar = (a,t) => {
     const p = neckPoint(a,collarV(a) + .082*t)
     const thick = .20 + .13*sin(PI*t)
@@ -436,17 +438,20 @@ export async function createBody({scene, head, tier}) {
     return q
   }
   const tape = color('#d9d5c8')
-  const lime = color('#cbee0a')
+  const lime = color('#c1e900')
   for (const side of [-1,1]) {
     grid('Jacket shell',fleece,82,48,(u,v)=>{
       const p = shell(side,u,v)
       return [p,shade(p,.91+.08*sin(12*u+v*24)),[u*6,v*5]]
     })
-    grid('Folded hood lining',lining,82,32,(u,v)=>{
+    grid('Folded hood lining',lining,82,42,(u,v)=>{
       const p = hood(side,u,v*4/7)
       const fold = peak((v-.69+.07*sin(8*u))/ .022)
-      const tone = .39 + .55*ease(v*4) - .17*fold - .14*peak((v-.94)/.05) - .16*peak((u-.3)/.21)
-      return [p,lime.clone().multiplyScalar(tone),[u*4,v*2]]
+      const tuck = peak((v-.48+.13*sin(u*12+side))/.085)
+      const pleat = peak((v-.87+.05*sin(21*u+side))/.038)
+      const tone = .29 + .69*ease(v*2.9) - .21*fold - .21*tuck - .15*pleat
+        - .14*peak((u-.28)/.25) - .12*peak((v-.95)/.048)
+      return [p,lime.clone().multiplyScalar(tone),[u*3.2,v*1.3]]
     })
     grid('Hood facing',rib,82,10,(u,v)=>{
       const p = hood(side,u,(4+v)/7)
@@ -460,7 +465,7 @@ export async function createBody({scene, head, tier}) {
     grid('Jacket lining',lining,34,54,(u,v)=>{
       const p = panel(side,u,v)
       const seam = peak((v-.51+.17*u)/.015)
-      const tone = .55 + .44*ease(u*4) - .23*seam - .12*peak((u-.93)/.05)
+      const tone = .43 + .42*ease(u*4) - .23*seam - .12*peak((u-.93)/.05) - .14*peak((u-.39-.09*sin(11*v))/.14)
       return [p,lime.clone().multiplyScalar(tone),[u*.9,v*2.8]]
     })
     grid('Zip tape',rib,10,84,(u,v)=>{
@@ -505,6 +510,26 @@ export async function createBody({scene, head, tier}) {
     })
   }
   const seamMaterial = material('Cotton thread',{bumpMap:null})
+  for (const side of [-1,1]) {
+    grid('Inner collar facing',lining,52,14,(u,v)=>{
+      const p = hood(side,u,0)
+      const edge = collar(side*mix(.97,PI,u),.63)
+      edge.z -= .15*cos(PI*u)
+      edge.x -= side*.45
+      p.lerp(edge,v)
+      p.y -= .42*sin(PI*v)
+      const shade = .18 + .24*peak(v/.27)
+      return [p,lime.clone().multiplyScalar(shade),[u*4,v*.4]]
+    })
+    grid('Facing return',lining,21,8,(u,v)=>{
+      const p = panel(side,0,u*.4)
+      const q = collar(side*mix(1,.63,u),.7)
+      q.z -= .25
+      p.lerp(q,v)
+      p.y -= .44*sin(PI*v)
+      return [p,lime.clone().multiplyScalar(.15+.2*peak(v/.2)),[u,v*.4]]
+    })
+  }
   for (const side of [-1,1]) {
     grid('Jacket lower edge',seamMaterial,74,5,(u,v)=>{
       const p = shell(side,u,1)
@@ -599,6 +624,11 @@ export async function createBody({scene, head, tier}) {
   let view
   const point = V()
   const moving = V()
+  const chin = V()
+  const light = V()
+  const up = V(0,1,0)
+  const inverse = new THREE.Quaternion()
+  const normals = neck.mesh.geometry.attributes.normal
   const update = state => {
     if (view !== state.view) {
       view = state.view
@@ -611,18 +641,42 @@ export async function createBody({scene, head, tier}) {
     const breath = 1.22 + sin(t*1.66-.27)*.11 + sin(t*2.4)*.05
     root.position.y = breath
     const headQ = head.quaternion
+    chin.set(0,-11.9,-.85).applyQuaternion(headQ).sub(root.position)
+    light.set(6,5,5).applyAxisAngle(up,state.lightAngle || 0).normalize()
     for (let j=0;j<=neck.ny;j++) {
-      const weight = 1-ease((j/neck.ny-.08)*1.19)
+      const weight = 1-ease((j/neck.ny-.06)*1.15)
       for (let i=0;i<=neck.nx;i++) {
         const k = j*(neck.nx+1)+i
         point.fromArray(rest,k*3)
         moving.copy(point).applyQuaternion(headQ).sub(root.position)
         point.lerp(moving,weight)
+        const constrict = .044 * peak((j/neck.ny-.45)/.23)
+        point.x *= 1-constrict
+        point.z = mix(point.z,-6.7,constrict)
         neckPositions.setXYZ(k,point.x,point.y,point.z)
+        moving.copy(point).sub(chin)
+        const depth = -moving.dot(light)
+        const lateral = moving.addScaledVector(light,depth).length()
+        const shadow = ease((6.4-lateral)/4.5) * ease((depth+2)/3.6) * ease((10-depth)/5)
+        const tint = restTone[k*3] * (1-.52*shadow)
+        skinColor.setXYZ(k,tint,tint*(1-.08*shadow),tint*(1-.07*shadow))
       }
     }
     neckPositions.needsUpdate = true
+    skinColor.needsUpdate = true
     neck.smooth()
+    // Blend the nape's shading into the cranium near the join.
+    inverse.copy(headQ).invert()
+    for (let k=0; k<neckPositions.count; k++) {
+      point.fromBufferAttribute(neckPositions,k).add(root.position).applyQuaternion(inverse)
+      const rear = ease((-point.z-6.5)/3)
+      if (!rear) continue
+      point.set(point.x/7.65,point.y/10.6,(point.z+7)/9.5)
+      const w = rear * .74 * ease((1.27-point.length())/.26)
+      point.set(point.x/7.65,point.y/10.6,point.z/9.5).normalize().applyQuaternion(headQ)
+      moving.fromBufferAttribute(normals,k).lerp(point,w).normalize()
+      normals.setXYZ(k,moving.x,moving.y,moving.z)
+    }
   }
   return {update, root, parts}
 }

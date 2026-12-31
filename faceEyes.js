@@ -44,7 +44,7 @@ void main(){
 }`
 
 const fragmentShader = `
-uniform vec3 center, gaze, key;
+uniform vec3 center, gaze, key, frontLight, windowLight;
 uniform sampler2D fibers;
 uniform float style, opening;
 varying vec3 local, viewRay;
@@ -72,7 +72,7 @@ void main(){
   float fiber = textureGrad(fibers,vec2(theta,r),dx,dy).r;
   float ridge = r-.49-.065*sin(theta*78.);
   float collar = exp(-95.*ridge*ridge);
-  vec3 brown = mix(vec3(.046,.029,.019),vec3(.132,.087,.049),fiber);
+  vec3 brown = mix(vec3(.046,.032,.019),vec3(.141,.102,.048),fiber);
   brown += vec3(.045,.023,.006)*collar;
   brown *= 1. - .69*smoothstep(.79,1.,r);
   float aa = max(.01,fwidth(r)*.6);
@@ -88,7 +88,7 @@ void main(){
   float vessels = sin(phase)*(1.-smoothstep(.5,2.,fwidth(phase)));
   sclera *= 1.-vec3(.06,.33,.31)*smoothstep(.97,1.,vessels)*(corner+temple);
   vec3 color = mix(brown,sclera,white);
-  float shadow = (1.-.77*exp(-3.1*(1.-lid.y)))*(1.-.54*exp(-5.*lid.y));
+  float shadow = (1.-.70*exp(-3.3*(1.-lid.y)))*(1.-.54*exp(-5.*lid.y));
   shadow *= 1.-.33*(temple+corner);
   color *= shadow*(.42+.52*max(dot(N,key),0.));
   color *= 1.-.17*smoothstep(.56,.97,r)*(1.-white);
@@ -100,13 +100,16 @@ void main(){
   float spec = max(0., dot(N,normalize(V+key)));
   float glint = pow(spec,1200.)*2.6 + pow(spec,90.)*.045;
   vec3 reflected = reflect(-V,N);
-  vec3 softbox = normalize(vec3(-.24,.35,.94));
+  vec3 softbox = frontLight;
   vec3 separation = reflected-softbox;
-  float fill = .77*exp(-dot(separation*vec3(10.,29.,10.),separation*vec3(10.,29.,10.)));
+  float fill = .84*exp(-dot(separation*vec3(7.5,18.,7.5),separation*vec3(7.5,18.,7.5)));
+  // A second far window catches the cornea as the face turns away from the key.
+  vec3 windowDelta = (reflected-windowLight)*vec3(8.,17.,8.);
+  fill += .52*exp(-dot(windowDelta,windowDelta));
   float tear = lid.y-.095;
   float meniscus = exp(-460.*tear*tear);
   float reflection = .087*pow(max(0.,dot(reflected,normalize(vec3(.3,.46,.8)))),9.);
-  color += vec3(1.,.96,.89)*(glint+fill+reflection+meniscus*.12*spec*spec)*(1.-upper);
+  color += vec3(1.,.96,.89)*(glint+fill+reflection+meniscus*(.022+.11*spec*spec))*(1.-upper);
   color = mix(vec3(.066,.024,.021),color,smoothstep(.14,.31,opening));
   if(style>0.) color = vec3(.48)*(.5+.55*max(dot(N,key),0.));
   gl_FragColor = vec4(color,1.);
@@ -137,7 +140,7 @@ function surface(head, side, high) {
   const key = new THREE.Vector3()
   const material = new THREE.ShaderMaterial({
     vertexShader, fragmentShader, side:THREE.DoubleSide,
-    uniforms:{ center:{value:center}, gaze:{value:gaze}, key:{value:key},
+    uniforms:{ windowLight:{value:new THREE.Vector3()}, frontLight:{value:new THREE.Vector3()}, center:{value:center}, gaze:{value:gaze}, key:{value:key},
       fibers:{value:pigment(83+side)}, style:{value:0}, opening:{value:0} }
   })
   const mesh = new THREE.Mesh(geometry,material)
@@ -162,7 +165,9 @@ function surface(head, side, high) {
     const a = curve[segment]*3, b = curve[segment+1]*3
     return out.fromArray(source,a).lerp(p.fromArray(source,b),8*t-segment)
   }
-  return (source,state,light) => {
+  return (source,state,light,orientation) => {
+    material.uniforms.frontLight.value.set(-.21,.27,.94).normalize().applyQuaternion(orientation)
+    material.uniforms.windowLight.value.set(.16,-.056,.982).normalize().applyQuaternion(orientation)
     key.copy(light)
     material.uniforms.style.value = state.view === 'beauty' ? 0 : 1
     material.wireframe = state.view === 'wire'
@@ -218,16 +223,6 @@ export function createEyes({head,tier}) {
     if (key) light.copy(key.position).sub(key.target.position)
     else light.set(6,5,5)
     light.applyQuaternion(head.getWorldQuaternion(orientation).invert()).normalize()
-    for (const eye of eyes) eye(positions,state,light)
+    for (const eye of eyes) eye(positions,state,light,orientation)
   }}
 }
-
-
-
-
-
-
-
-
-
-

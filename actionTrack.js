@@ -12,14 +12,14 @@ const paths = {
   right: [[0,28,36,-26],[.36,40,54,-22],[.72,57,83,-17],[1,63,115,-17,.6]],
   left: [[0,-33,37,43],[.34,-51,58,39],[.68,-61,90,43],[1,-64,128,55,.75]],
   draw: [[0,-5,37,20],[.28,-21,39,25,.1,0,0,.6],[.68,-32,33,27,.5,-2.5,0,1.75],[1,-27,22,27,.65,-6,-2,1.75]],
-  lift: [[0,3,33,-49,0,0,0,0,0],[.27,-2,52,-41,0,0,0,0,.65],[.56,2,72,-28,.55,0,0,0,1],[.8,3,76,0,4,0,0,0,1],[1,8,69,4,9,0,0,1,.15]],
+  lift: [[0,-2,32,-55,0,-1.35,-.38,.32,0],[.27,-6,49,-53,0,-1.4,-.5,.18,.65],[.56,-4,70,-44,.43,-1.94,-.6,.34,1],[.8,1,81,-33,1.22,-2.6,-.5,.99,1],[.91,4,80,-25,3.03,-1.2,0,1.4,.98],[1,8,69,-12,7,0,0,1,.48]],
   flick: [[0,16,35,-38,0,0,0,0,0],[.34,27,54,-18,0,0,0,0,.78],[.7,45,59,-8,.42,1,0,0,.87],[1,53,52,-6,4,2,0,0,0]],
-  rake: [[0,-5,33,-47,0,0,0,0,.22],[.32,-8,54,-38,0,0,0,0,.91],[.6,-3,88,-15,0,0,0,0,.56],[1,14,140,17,1.2,0,0,0,.05]]
+  rake: [[0,-5,33,-47,0,-.8,0,0,.22],[.32,-8,54,-51,.25,-1.4,-.71,0,.91],[.6,-3,88,-29,0,-1.3,-.54,0,.56],[1,14,140,17,1.2,0,0,0,.05]]
 }
 
 // start, end, pass, bias across the part, twist adjustment
 export const strokes = [
-  [208,221,'draw',3,1], [235,247,'back',4], [259,284,'side',-10,10],
+  [211,221,'draw',3,1], [235,247,'back',4], [259,284,'side',-10,10],
   [299,311,'back',-12,12], [331,341,'left',10,2],
   [372,385,'left',-2,16], [394,402,'left',-6,15],
   [418,431,'right'], [441,455,'right',-2,-6], [469,480,'back',3],
@@ -35,15 +35,15 @@ export const strokes = [
 
 // The paddle continues moving as the ends slip free. These last touch
 // frames were checked against the guide envelope, including tip splay.
-const release=new Map([[208,214],[235,245],[418,430],[441,454],[552,567],[581,593],[794,805],[493,496],[510,518],[530,538],
-  [714,718],[822,825],[869,873],[941,959],[975,992],[1034,1055]])
+const release=new Map([[211,216],[235,245],[259,281],[469,479],[765,780],[843,854],[418,430],[441,453],[552,566],[581,592],[794,804],[493,496],[510,518],[530,538],
+  [714,718],[822,825],[869,873],[1007,1019],[941,961],[975,994],[1034,1055]])
 // Additional stand-off over the full forelock, measured on return passes.
-const offset=new Map([[235,.43],[299,.68],[331,.53],[611,2.08],[632,1.25],[741,.84],[843,.49]])
+const offset=new Map([[235,.43],[299,.68],[331,.53],[611,2.08],[530,.39],[632,1.25],[741,.84],[843,.49]])
 function key(f,a,b,c,h=0,x=0,y=0,z=0,curl=0) {
   return [f,a,b,c,h,x,y,z,curl]
 }
 const tracks = [
-  [key(191,-42,-22,45,19,-8,-18,4),key(201,-28,15,39,12,-4,-8,1)],
+  [key(191,-42,-22,45,19,-8,-18,4),key(201,-28,15,39,12,-4,-8,1),key(207,3,12,24,7,.64,-1,1)],
   [key(927,53,2,-30,15,6,-17,0),key(936,31,18,-28,7,1,-3,1)]
 ]
 for(let i=0;i<strokes.length;i++){
@@ -51,10 +51,10 @@ for(let i=0;i<strokes.length;i++){
   const hand=start>900
   const t=tracks[+hand]
   const p=paths[name].map(([u,a,b,c,h=0,...rest])=>{
-    const clearance=(offset.get(start)||0)*(u===0?.2:u===1?.47:1)
+    const clearance=(offset.get(start)||0)*(u===0?.44:u===1?.47:1)
     return key(start+(end-start)*u,a+across,b,c+twist,h+clearance,...rest)
   })
-  if(t.length>2) {
+  if(i>0 && start!==941) {
     const [f,a,b,c] = t.at(-1)
     const gap=start-f
     // Lift clear for recovery. Keep the handle on the same side of the
@@ -67,7 +67,7 @@ for(let i=0;i<strokes.length;i++){
     }else{
       const down=name==='draw', lastDraw=strokes[i-1][2]==='draw'
       t.push(key(f+gap*.38, lastDraw?-29:a*.57, lastDraw?38:92, c*.67, gap>12?6:4, lastDraw?-3:0,0,lastDraw?2:0))
-      if(gap>7) t.push(key(start-Math.min(4,gap*.29),p[0][1]-8,down?29:40,p[0][3],gap>13?9:6,0,down?-3:0,1))
+      if(gap>7) t.push(key(start-Math.min(4,gap*.29),p[0][1]-5,down?20:40,p[0][3],gap>13?9:6,0,down?-3:0,1))
     }
   }
   t.push(...p)
@@ -134,6 +134,6 @@ export function sampleContact(time, pose=sampleAction(time)) {
   const end=release.get(hit[0])??hit[1]
   const pressure=THREE.MathUtils.smoothstep(Math.min(frame-hit[0],end-frame),0,1)
   const contact={point:pose.point.clone(),delta:delta.multiplyScalar(pressure),radius:pose.hand?4.8:5.5}
-  if(!pose.hand)contact.resolve=cushion(pose,pressure)
+  if(!pose.hand)contact.resolve=cushion(pose,THREE.MathUtils.smoothstep(end-frame,0,1))
   return contact
 }
