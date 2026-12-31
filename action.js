@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {sampleAction, sampleContact} from './actionTrack.js?v=0f4484c1357e'
+import {sampleAction, sampleContact} from './actionTrack.js?v=20a474ffcdf8'
 
 const V = THREE.Vector3
 const {sin,cos,PI}=Math
@@ -95,7 +95,7 @@ function brush(parent,small) {
 }
 
 async function hand(parent,rake,map) {
-  const url=new URL('./assets/action-'+(rake?'rake':'grip')+'.bin?v=0f4484c1357e',import.meta.url)
+  const url=new URL('./assets/action-'+(rake?'rake':'grip')+'.bin?v=20a474ffcdf8',import.meta.url)
   const data=await (await fetch(url)).arrayBuffer()
   const [nv,nt]=new Uint32Array(data,0,2)
   const occlusion=new Uint8Array(data,8+nv*6+nt*6,nv)

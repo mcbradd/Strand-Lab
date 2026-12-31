@@ -3,7 +3,7 @@ import * as THREE from 'three'
 // Defocused, privacy-filtered room sweep. The white LED is baked
 // with a soft halo in the panorama.
 export async function createRoom({ scene, renderer }) {
-  const url = new URL('./assets/room.webp?v=0f4484c1357e', import.meta.url)
+  const url = new URL('./assets/room.webp?v=20a474ffcdf8', import.meta.url)
   const panorama = await new THREE.TextureLoader().loadAsync(url.href)
   panorama.colorSpace = THREE.SRGBColorSpace
   panorama.mapping = THREE.EquirectangularReflectionMapping

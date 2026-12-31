@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import {applySkinDiffusion, diffusionTexture} from './skin.js?v=0f4484c1357e';
+import {applySkinDiffusion, diffusionTexture} from './skin.js?v=20a474ffcdf8';
 
 // Profile-matched auricle in centimetres, with the posterior edge at positive u.
 // Each contour runs around the rim from the root of the helix to the lobe.

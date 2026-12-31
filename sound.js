@@ -1,9 +1,12 @@
-import {icon} from './interface.js?v=0f4484c1357e'
+import {icon} from './interface.js?v=20a474ffcdf8'
 
 // Load the small mix once. A local blob makes random access work on static
 // hosts without byte ranges and keeps later loops off the network.
-const mixURL='./assets/film.mp3?v=0f4484c1357e'
+const mixURL='./assets/film.mp3?v=20a474ffcdf8'
 function loadMix(){
+ // Pages accepts byte ranges, so the browser can seek the stream directly.
+ // The development server may only return full files.
+ if(location.protocol==='https:')return Promise.resolve(mixURL)
  return fetch(mixURL).then(r=>{
    if(!r.ok)throw Error('Soundtrack unavailable')
    return r.blob().then(b=>URL.createObjectURL(b))
@@ -16,7 +19,7 @@ const firstMix=loadMix()
 export function soundtrack(state,duration){
  const audio=document.getElementById('narration'),button=document.getElementById('sound')
  const key='strand-lab-muted'
- let muted=false,blocked=false,failed=false,pending=false,serial=0
+ let muted=false,blocked=false,failed=false,pending=false,serial=0,startAt=0,waitingSince=0
  function attach(src){
    failed=false
    audio.src=src
@@ -38,18 +41,19 @@ export function soundtrack(state,duration){
    if(!audio.paused)audio.pause()
  }
  function align(){
-   if(audio.readyState>0)audio.currentTime=Math.min(state.time,duration-.004)
+   startAt=Math.min(state.time,duration-.004)
+   if(audio.readyState>0&&Math.abs(audio.currentTime-startAt)>.012)audio.currentTime=startAt
  }
  function start(){
    if(!audio.src||muted||blocked||failed||pending||!running()||!audio.paused)return
    const n=++serial
-   pending=true;align()
+   pending=true;waitingSince=performance.now();align()
    audio.playbackRate=state.rate
    audio.play().then(()=>{
      if(serial!==n)return
      pending=false
      if(!running()||muted){halt();return}
-     if(Math.abs(audio.currentTime-state.time)>.08)align()
+     if(!audio.seeking&&Math.abs(audio.currentTime-state.time)>.3)align()
    }).catch(e=>{
      if(serial!==n)return
      pending=false
@@ -90,7 +94,10 @@ export function soundtrack(state,duration){
      attach(mixURL)
    }else{failed=true;paint()}
  })
- audio.addEventListener('loadedmetadata',align)
+ audio.addEventListener('loadedmetadata',()=>{
+   if(!pending)align()
+   else if(startAt>.01&&Math.abs(audio.currentTime-startAt)>.03)audio.currentTime=startAt
+ })
  paint()
  return function tick(){
    if(!running()||muted){
@@ -101,8 +108,9 @@ export function soundtrack(state,duration){
    if(state.seek)align()
    if(audio.playbackRate!==state.rate)audio.playbackRate=state.rate
    start()
-   // The media clock governs mouth motion during audible playback. While
-   // blocked or loading the silent fallback continues on display time.
+   // Do not pull the playhead away from its requested position while native
+   // playback starts. Denied autoplay continues silently on display time.
+   if(pending&&!state.seek&&performance.now()-waitingSince<1800)state.time=startAt
    if(!pending&&!blocked&&!failed&&!audio.paused&&!state.seek&&!audio.seeking&&audio.readyState>=2){
      state.time=Math.min(duration-.001,audio.currentTime)
    }
